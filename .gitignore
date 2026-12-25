@@ -1,0 +1,14 @@
+node_modules/
+.falcon_/
+*.amr
+*.so
+*.dll
+*.exe
+*.log
+.env
+.env.*
+dist/
+build/
+tmp/
+*.img
+adb-password.txt
