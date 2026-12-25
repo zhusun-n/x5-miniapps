@@ -2,6 +2,8 @@
 
 有道词典笔 X5 Pro（YDPX5-1）微应用适配合集。保留原有应用功能，解决固件 3.4.6 缺失文件及存储接口、PenTool 原生库 ABI 不兼容，以及系统缺少视频播放器的问题。
 
+[YDPX5-1 开发参考](docs/YDPX5-1_开发参考.md) — 设备规格、ADB 鉴权、调试与兼容性速查。
+
 ## 下载
 
 在 [Releases](https://github.com/zhusun2024/x5-miniapps/releases) 下载对应的 AMR 安装包。
@@ -24,6 +26,8 @@
 - 设备已有授权的 ADB 访问。
 
 ## 安装
+
+安装前先执行 `adb shell auth`，在提示中输入当前设备自己的授权密钥。设备重启后需重新鉴权，通过 `adb shell id` 确认 root 权限。
 
 将下载的 AMR 推送到词典笔，执行设备自带的微应用安装命令。例如：
 
