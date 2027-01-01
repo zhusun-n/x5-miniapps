@@ -4,17 +4,19 @@
 
 [YDPX5-1 开发参考](docs/YDPX5-1_开发参考.md) — 设备规格、ADB 鉴权、调试与兼容性速查。
 
+X5 适配与维护由 [@zhusun_n](https://github.com/zhusun-n) 负责。
+
 ## 下载
 
-在 [Releases](https://github.com/zhusun2024/x5-miniapps/releases) 下载对应的 AMR 安装包。
+在 [Releases](https://github.com/zhusun-n/x5-miniapps/releases) 下载对应的 AMR 安装包。
 
 | 应用 | 版本 | AppID | 功能 |
 | --- | --- | --- | --- |
-| x5计算器 | 1.2.1 | 8001145141919810 | 计算器 |
-| x5阅读 | 1.1.5 | 8001145141919811 | 本地 TXT 阅读和阅读记录 |
-| x5漫画 | 1.3.4 | 8001145141919812 | 本地图像、漫画阅读 |
-| x5视频 | 1.0.5 | 8001145141919820 | 本地 MP4 解码、播放、暂停、快进及后退 |
-| PenTool | 1.2.13 | 8001749644971193 | 文件管理、终端、设备信息和工具箱 |
+| x5计算器 | 1.2.2 | 8001145141919810 | 计算器 |
+| x5阅读 | 1.1.6 | 8001145141919811 | 本地 TXT 阅读和阅读记录 |
+| x5漫画 | 1.3.5 | 8001145141919812 | 本地图像、漫画阅读 |
+| x5视频 | 1.0.6 | 8001145141919820 | 本地 MP4 解码、播放、暂停、快进及后退 |
+| PenTool | 1.2.26 | 8001749644971193 | 文件管理、终端、设备信息和工具箱 |
 
 名称采用 x5 前缀；沿用上游 AppID 和应用数据路径，方便覆盖安装。PenTool 保留原名称。
 
@@ -32,8 +34,8 @@
 将下载的 AMR 推送到词典笔，执行设备自带的微应用安装命令。例如：
 
 ```powershell
-adb push x5-reader-1.1.5.amr /userdisk/Favorite/x5-reader-1.1.5.amr
-adb shell "miniapp_cli install /userdisk/Favorite/x5-reader-1.1.5.amr"
+adb push x5-reader-1.1.6.amr /userdisk/Favorite/x5-reader-1.1.6.amr
+adb shell "miniapp_cli install /userdisk/Favorite/x5-reader-1.1.6.amr"
 ```
 
 其他包使用相同方法，替换文件名即可。安装后在词典笔桌面打开应用，无需刷机。
@@ -57,7 +59,7 @@ npm install
 npm run build:prod
 ```
 
-x5计算器、x5阅读、x5漫画的源码在各自目录中。x5计算器以及本次重命名的 x5阅读保留已有可用 JS 字节码，更新 AMR 清单中的名称和版本。漫画和视频界面已重新编译。原生接口未被 npm 解析是预期的编译提示，打包对应插件后由设备运行时加载。
+x5计算器、x5阅读、x5漫画的源码在各自目录中。四个应用的界面均从源码构建。原生接口未被 npm 解析是预期的编译提示，打包对应插件后由设备运行时加载。
 
 ### 原生兼容模块
 
@@ -71,7 +73,7 @@ zig cc -target arm-linux-gnueabihf.2.23 -mcpu=cortex_a7 -shared -fPIC -O2 -I qui
 阅读与漫画使用 libjsapi_fs_storage.so，视频使用 libjsapi_fs_video.so。最终 AMR 中的路径均为 libs/libjsapi_fs.so。使用 PowerShell 7 的 tools/pack-amr.ps1 将原生库写入 AMR，并重新生成对应 MD5 与文件大小字段。
 
 ```powershell
-pwsh -File tools/pack-amr.ps1 -Original 8001145141919820.1_0_5.amr -Output x5-video-1.0.5.amr -AppName x5视频 -Version 1.0.5 -Lib native/libjsapi_fs_video.so -LibraryEntry libs/libjsapi_fs.so
+pwsh -File tools/pack-amr.ps1 -Original 8001145141919820.1_0_6.amr -Output x5-video-1.0.6.amr -AppName x5视频 -Version 1.0.6 -Lib native/libjsapi_fs_video.so -LibraryEntry libs/libjsapi_fs.so
 ```
 
 ### PenTool

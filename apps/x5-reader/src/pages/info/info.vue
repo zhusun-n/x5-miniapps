@@ -8,7 +8,10 @@
             <div class="wrapper">
                 <div class="intro">
                     <image style="width: 40vh; height: 40vh;" :src="require('../../assets/app_icon.png?base64')" />
-                    <text class="app-name">{{ appName }}</text>
+                    <div>
+                        <text class="app-name">{{ appName }}</text>
+                        <text class="profile">X5 适配    @zhusun_n    github.com/zhusun-n</text>
+                    </div>
                 </div>
                 <div class="description">
                     <text class="description-text">一款为有道词典笔OS设计的小说阅读器</text>
@@ -41,10 +44,10 @@ export default {
         return {
             appName: meta.name,
             info: {
-                '作者': 'adogecheems',
+                '原作者': 'adogecheems',
                 '版本': `${meta.version} release`,
                 '许可证': 'AGPLv3',
-                'GitHub': 'https://github.com/adogecheems/doge-reader',
+                '上游仓库': 'https://github.com/adogecheems/doge-reader',
                 '程序路径': meta.appPath,
             },
         };
@@ -82,6 +85,13 @@ export default {
 .description-text {
     color: @outline;
     font-size: 10vh;
+}
+
+.profile {
+    margin-top: 3vh;
+    margin-left: 10vh;
+    font-size: 8vh;
+    color: #91dfca;
 }
 
 .app-name {

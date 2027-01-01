@@ -23,23 +23,9 @@ const about = defineComponent({
     data() {
         return {
             $page: {} as FalconPage<aboutOptions>,
-            
-            // 项目信息
-            projectName: '词典笔工具箱',
-            description: '这是一个简单易用的词典笔工具箱，专为词典笔设备设计。应用集成了AI智能助手、文件管理器、文本编辑器、终端命令执行、系统信息查看等多项实用功能。界面简洁直观，操作流畅便捷，支持离线使用，为词典笔用户提供全方位的工具支持，大幅提升使用效率和体验。',
-            
-            // 鸣谢信息
-            credits: [
-                { name: '@wyxdlz54188', role: '核心开发' },
-                { name: '@langningchen', role: '核心开发' }
-            ],
-            
-            // GitHub 信息
-            githubRepo: 'penosext/miniapp',
-            githubUrl: 'https://github.com/penosext/miniapp'
+            version: $falcon.$app.$meta.version
         };
     },
-    
     mounted() {
         // 设置返回键支持
         this.$page.$npage.setSupportBack(true);
@@ -56,19 +42,8 @@ const about = defineComponent({
             this.$page.finish();
         },
         
-        // 打开GitHub页面
-        openGitHub() {
-            $falcon.trigger('open_url', this.githubUrl);
-        },
-        
-        // 导航到更新页面
         goToUpdate() {
             $falcon.navTo("update", {});
-        },
-        
-        // 获取鸣谢文本
-        getCreditsText(): string {
-            return this.credits.map(c => `${c.name} (${c.role})`).join('\n');
         }
     }
 });

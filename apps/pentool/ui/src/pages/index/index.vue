@@ -33,7 +33,7 @@
         </div>
         <div class="menu-row">
             <text class="menu-item" @click="Deviceinfo">设备信息</text>
-            <text class="menu-item" @click="Misc">杂项设置</text>
+            <text class="menu-item" @click="Misc">屏幕设置</text>
         </div>
         <div class="menu-row">
             <text class="menu-item" @click="About">关于我们</text>

@@ -8,7 +8,7 @@
             <div class="actions">
                 <text class="action" @click="openFileManager">选择文件</text>
                 <text class="action" @click="openSettings">设置</text>
-                <text class="action" @click="openHelp">说明</text>
+                <text class="action" @click="openHelp">说明与关于</text>
                 <text class="action" @click="refresh">刷新</text>
                 <text class="action" @click="back">返回</text>
             </div>

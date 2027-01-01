@@ -18,51 +18,19 @@
 -->
 
 <template>
-    <div>
-        <scroller class="container" scroll-direction="vertical" :show-scrollbar="true">
-            <!-- 项目信息 -->
-            <div class="section">
-                <div class="page-heading">
-                    <text class="section-title">关于应用</text>
-                    <text class="page-action" @click="$page.finish()">返回</text>
-                </div>
-                
-                <div class="info-card">
-                    <text class="project-title">{{ projectName }}</text>
-                    <text class="project-description">{{ description }}</text>
-                </div>
-            </div>
-            
-            <!-- 鸣谢 -->
-            <div class="section">
-                <text class="section-title">开发团队</text>
-                
-                <div class="credits-section">
-                    <text class="credit-title">核心开发者</text>
-                    <text class="credit-names">{{ getCreditsText() }}</text>
-                </div>
-            </div>
-            
-            <!-- 项目链接 -->
-            <div class="section">
-                <text class="section-title">项目信息</text>
-                
-                <div class="link-item" @click="goToUpdate">
-                    <image class="image-icon" resize="contain" :src="require('./images/refresh.png')" />
-                    <text class="link-text">Update页面入口</text>
-                </div>
-                
-                <div class="text-item">
-                    <image class="image-icon" resize="contain" :src="require('./images/license.png')" />
-                    <text class="text-content">许可证: GNU General Public License v3.0</text>
-                </div>
-                
-                <div class="text-item">
-                    <image class="image-icon" resize="contain" :src="require('./images/repo.png')" />
-                    <text class="text-content">仓库: {{ githubRepo }}</text>
-                </div>
-            </div>
-        </scroller>
+    <div class="about">
+        <div class="row">
+            <text class="title">关于 PenTool   ·   {{ version }}</text>
+            <text class="action" @click="goToUpdate">上游更新</text>
+            <text class="action" @click="handleBackPress">返回</text>
+        </div>
+        <div class="profile">
+            <text class="maintainer">X5 适配与维护    @zhusun_n</text>
+            <text class="url">github.com/zhusun-n</text>
+        </div>
+        <text class="detail">项目仓库    github.com/zhusun-n/x5-miniapps</text>
+        <text class="detail">原核心开发    @wyxdlz54188    @langningchen</text>
+        <text class="detail">上游项目    penosext/miniapp     ·     GNU GPL v3.0</text>
     </div>
 </template>
 

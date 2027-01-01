@@ -1,7 +1,7 @@
 {
   "name": "x5视频",
   "appid": "8001145141919820",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "A local video launcher for DictPen OS",
   "icon": "app_icon.png",
   "quickjs": {

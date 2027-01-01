@@ -50,6 +50,7 @@ type Falcon = {
     closePageByName: (pageName: string) => void,
     closePageById: (pageId: string) => void,
     $app: {
+        $meta: { version: string };
         finish: () => void,
     }
 };
