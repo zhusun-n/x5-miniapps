@@ -21,7 +21,10 @@
     <div class="keyboard">
         <text class="preview">{{ preview }}</text>
         <text v-for="key in keys" :key="key.slot" :style="key.style" class="key"
+            @touchstart="startKey(key.id)" @touchend="stopRepeat" @touchcancel="stopRepeat"
             @click="tapSlot(key.slot)">{{ key.label }}</text>
+        <VoicePanel v-if="voice.phase !== 'idle'" :state="voice" @cancel="cancelVoice"
+            @toggle="toggleVoice" @end="endVoice" @keyboard="systemKeyboard" @retry="dictate" />
     </div>
 </template>
 
@@ -30,6 +33,7 @@
 </style>
 
 <script>
+import VoicePanel from '../../components/VoicePanel.vue';
 import softKeyboard from './softKeyboard';
-export default softKeyboard;
+export default { ...softKeyboard, components: { VoicePanel } };
 </script>

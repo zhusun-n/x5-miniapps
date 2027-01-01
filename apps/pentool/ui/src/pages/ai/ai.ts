@@ -15,6 +15,8 @@
 // You should have received a copy of the GNU General Public License
 // along with miniapp.  If not, see <https://www.gnu.org/licenses/>.
 
+import { listen, voiceState } from '../../utils/voiceInput';
+import { createDictation } from '../../utils/dictation';
 import { defineComponent } from 'vue';
 import { AI } from 'langningchen';
 import { ROLE, ConversationNode, STOP_REASON } from '../../@types/langningchen';
@@ -26,6 +28,8 @@ export type aiOptions = {};
 const ai = defineComponent({
     data() {
         return {
+            voice: voiceState(), listener: null as ReturnType<typeof listen> | null,
+            dictation: null as ReturnType<typeof createDictation> | null,
             $page: {} as FalconPage<aiOptions>,
             aiInitialized: false,
             currentInput: '',
@@ -44,6 +48,8 @@ const ai = defineComponent({
         this.$page.on("show", this.onPageShow);
     },
     destroyed() {
+        this.cancelVoice();
+        this.dictation?.dispose();
         this.$page.off("show", this.onPageShow);
     },
 
@@ -109,6 +115,24 @@ const ai = defineComponent({
     },
 
     methods: {
+        onHide() { this.cancelVoice(); },
+        cancelVoice() {
+            this.listener?.cancel();
+            this.listener = null;
+            this.voice.phase = 'idle';
+        },
+        toggleVoice() { this.listener?.toggle(); },
+        endVoice() { this.listener?.end(); },
+        dictate() {
+            if (this.voice.phase !== 'idle' && this.voice.phase !== 'error') return;
+            if (this.isStreaming || this.waiting) return;
+            const session = this.currentConversationId;
+            const insert = (text: string) => {
+                if (session === this.currentConversationId && !this.isStreaming) this.currentInput += text;
+            };
+            try { this.listener = listen(this.voice, insert); }
+            catch { this.voice.phase = 'error'; }
+        },
         reloadSettings() {
             if (this.isStreaming) return;
             AI.initialize();
@@ -197,6 +221,18 @@ const ai = defineComponent({
             if (this.isStreaming) AI.stopGeneration();
         },
 
+        systemKeyboard() {
+            this.cancelVoice();
+            if (this.isStreaming || this.waiting) return;
+            const session = this.currentConversationId;
+            const failed = () => showError('系统输入法不可用，请使用拼音或扫描');
+            try {
+                if (!this.dictation) this.dictation = createDictation();
+                this.dictation.open(text => {
+                    if (session === this.currentConversationId && !this.isStreaming) this.currentInput += text;
+                }, failed);
+            } catch { failed(); }
+        },
         loadSoftKeyboard() {
             if (this.isStreaming) return;
             openSoftKeyboard(

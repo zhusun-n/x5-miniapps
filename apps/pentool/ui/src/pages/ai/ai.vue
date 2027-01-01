@@ -58,12 +58,15 @@
                 </div>
             </div>
             <div class="composer">
+                <text v-if="!isStreaming" class="voice" @click="dictate">语音输入</text>
                 <text class="draft" @click="loadSoftKeyboard">{{ currentInput || '点击输入 · 拼音 / 扫描' }}</text>
                 <text v-if="!isStreaming" @click="sendMessage(currentInput)"
                     :class="'send' + (canSendMessage ? ' square-btn-primary' : ' square-btn-disabled')">发送</text>
                 <text v-else @click="stopGeneration" class="send square-btn-danger">停止</text>
             </div>
         </div>
+        <VoicePanel v-if="voice.phase !== 'idle'" :state="voice" @cancel="cancelVoice"
+            @toggle="toggleVoice" @end="endVoice" @keyboard="systemKeyboard" @retry="dictate" />
         <ToastMessage />
     </div>
 </template>
@@ -73,12 +76,13 @@
 </style>
 
 <script>
+import VoicePanel from '../../components/VoicePanel.vue';
 import ToastMessage from '../../components/ToastMessage.vue';
 import ai from './ai';
 export default {
     ...ai,
     components: {
-        ToastMessage
+        ToastMessage, VoicePanel
     }
 }
 </script>

@@ -17,6 +17,8 @@
 
 import { IME, ScanInput } from 'langningchen';
 import Editor from '../../editor/editor';
+import { listen, voiceState } from '../../utils/voiceInput';
+import { createDictation } from '../../utils/dictation';
 import { defineComponent } from 'vue';
 import { Candidate } from '../../@types/langningchen';
 
@@ -34,6 +36,9 @@ const edits: Record<string,string> = { 左移:'ArrowLeft', 右移:'ArrowRight', 
 export default defineComponent({
     data() {
         return {
+            repeatTimer: 0,
+            voice: voiceState(), listener: null as ReturnType<typeof listen> | null,
+            dictation: null as ReturnType<typeof createDictation> | null,
             $page: {} as FalconPage<SoftKeyboardOption>,
             editor: null as Editor | null,
             panel: 'letters' as Panel, chinese: false, caps: false,
@@ -49,7 +54,10 @@ export default defineComponent({
         if (this.$page.loadOptions.chinese) this.enableChinese();
     },
     beforeDestroy() {
+        this.stopRepeat();
         this.closed = true;
+        this.cancelVoice();
+        this.dictation?.dispose();
         this.$page.$npage.off('backpressed',this.close);
         if (this.editor?.scanEnabled) this.editor.pressKey('Scan');
     },
@@ -119,10 +127,10 @@ export default defineComponent({
                 key('Prev','上页',580,52,80,44,this.page ? blue : muted,19);
                 key('Next','下页',660,52,80,44,this.page+1<this.pages.length ? blue : muted,19);
             } else {
-                const tabs = ['中文','英文','123','符号','编辑','扫描','左移','右移'];
+                const tabs = ['中文','英文','123','符号','编辑','扫描','语音','左移','右移'];
                 const current = this.panel==='letters' ? (this.chinese?0:1) : this.panel==='digits'?2:this.panel==='symbols'?3:4;
-                tabs.forEach((t,i)=>key(t,i===1 && current===1 ? (this.caps?'ABC':'abc') : t,i*92,52,i===7?96:92,44,
-                    i===current?blue:i===5 && this.editor?.scanEnabled?green:muted,20));
+                tabs.forEach((t,i)=>key(t,i===1 && current===1 ? (this.caps?'ABC':'abc') : t,i*82,52,i===8?84:82,44,
+                    i===current?blue:i===6 || (i===5 && this.editor?.scanEnabled)?green:muted,20));
             }
             if (this.panel==='edit') {
                 [['全选','剪切','复制','粘贴','撤销','重做'],['行首','上移','下移','行尾','选择','覆盖'],
@@ -145,6 +153,45 @@ export default defineComponent({
         }
     },
     methods: {
+        onHide() { this.stopRepeat(); this.cancelVoice(); },
+        stopRepeat() {
+            clearTimeout(this.repeatTimer);
+            this.repeatTimer = 0;
+        },
+        startKey(id: string) {
+            this.stopRepeat();
+            if (id !== 'Backspace' && id !== '后删') return;
+            const composing = !!this.spelling;
+            const erase = (first: boolean) => {
+                if (this.closed || !this.editor || composing !== !!this.spelling) return;
+                this.clicked(id);
+                const pos = this.editor.cursor.pos;
+                const lines = this.editor.textBuffer.data;
+                if (composing ? !this.spelling : id === 'Backspace'
+                    ? pos.row === 0 && pos.col === 0
+                    : pos.row === lines.length - 1 && pos.col >= lines[pos.row].length) return;
+                this.repeatTimer = setTimeout(() => erase(false), first ? 430 : 105);
+            };
+            erase(true);
+        },
+        cancelVoice() {
+            this.listener?.cancel();
+            this.listener = null;
+            this.voice.phase = 'idle';
+        },
+        toggleVoice() { this.listener?.toggle(); },
+        endVoice() { this.listener?.end(); },
+        dictate() {
+            if (this.voice.phase !== 'idle' && this.voice.phase !== 'error') return;
+            const e = this.editor;
+            if (!e || this.closed) return;
+            if (e.scanEnabled) e.pressKey('Scan');
+            const insert = (text: string) => {
+                if (!this.closed) { e.handleInput(text); this.$forceUpdate(); }
+            };
+            try { this.listener = listen(this.voice, insert); }
+            catch { this.voice.phase = 'error'; }
+        },
         async enableChinese() {
             this.chinese=true;
             this.caps=false;
@@ -186,9 +233,26 @@ export default defineComponent({
             }
             return true;
         },
-        close() { this.finish(true); },
+        close() {
+            if (this.voice.phase !== 'idle') return this.cancelVoice();
+            this.finish(true);
+        },
+        systemKeyboard() {
+            this.cancelVoice();
+            const e = this.editor;
+            if (!e || this.closed) return;
+            if (e.scanEnabled) e.pressKey('Scan');
+            const failed = () => { this.notice='系统输入法不可用，请用拼音或扫描'; };
+            try {
+                if (!this.dictation) this.dictation=createDictation();
+                this.dictation.open(text => {
+                    if (!this.closed) { e.handleInput(text); this.$forceUpdate(); }
+                }, failed);
+            } catch { failed(); }
+        },
         finish(save:boolean) {
             if (this.closed || !this.editor || (save && !this.commit())) return;
+            this.stopRepeat();
             this.closed=true;
             try {
                 $falcon.trigger('softKeyboard',save ? {value:this.editor.textBuffer.data.join('\n')} : {cancelled:true});
@@ -197,7 +261,8 @@ export default defineComponent({
         tapSlot(slot:string) {
             // A quick tap after switching panels must resolve against the new layout.
             const current = this.keys.find(k => k.slot===slot);
-            if (current) this.clicked(current.id);
+            // Touch-down already handled these keys. Ignore the synthetic click on release.
+            if (current && !['Backspace','后删'].includes(current.id)) this.clicked(current.id);
         },
         clicked(id:string) {
             const e=this.editor;
@@ -230,6 +295,7 @@ export default defineComponent({
             else if (id==='编辑') this.panel='edit';
             else if (id==='返回') this.panel='letters';
             else if (id==='扫描') e.pressKey('Scan');
+            else if (id==='语音') this.dictate();
             else if (shortcuts[id]) { e.controlPressed=true; e.pressKey(shortcuts[id]); e.controlPressed=false; }
             else if (edits[id]) e.pressKey(edits[id]);
             else if (id==='Space') e.handleInput(' ');
