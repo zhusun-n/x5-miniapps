@@ -21,7 +21,7 @@
     <div class="about">
         <div class="row">
             <text class="title">关于 PenTool   ·   {{ version }}</text>
-            <text class="action" @click="goToUpdate">上游更新</text>
+            <text class="action" @click="goToUpdate">检查更新</text>
             <text class="action" @click="handleBackPress">返回</text>
         </div>
         <div class="profile">
