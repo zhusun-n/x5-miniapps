@@ -20,6 +20,42 @@ import { AI } from 'langningchen';
 import { showError, showSuccess, showWarning } from '../../components/ToastMessage';
 import { openSoftKeyboard } from '../../utils/softKeyboardUtils';
 
+const catalog: Record<string, string[]> = {
+    "deepseek": [
+        "deepseek-flash",
+        "deepseek-v4-pro"
+    ],
+    "openai": [
+        "gpt-6-luna",
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+        "gpt-6.1-terra"
+    ],
+    "anthropic": [
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-haiku-5-5",
+        "claude-fable-5-2"
+    ],
+    "glm": [
+        "glm-5.4",
+        "glm-5.3-flash"
+    ],
+    "kimi": [
+        "kimi-k3.1-pro",
+        "kimi-k3.1-pro-highspeed"
+    ],
+    "gemini": [
+        "gemini-helium",
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "gemini-4-carbon"
+    ],
+    "grok": [
+        "grok-4.7"
+    ]
+};
+
 const presets = [
     { name: '综合学习', text: '你是词典笔上的学习助手。默认用简体中文，按用户要求切换语言。先给直接答案，再用短句解释关键依据。查词给出词性、常用释义和一条双语例句；翻译先给自然译文；解题说明关键步骤和易错点。遇到扫描错字或条件缺失，指出疑点并只追问必要信息。看不清或不确定时如实说明。适合横屏阅读，使用纯文本短段落，避免表格、Markdown 和表情。' },
     { name: '英语查词', text: '你是英语老师。单词按词性、核心释义、常用搭配、双语例句回答。句子先翻译，再点明关键语法。若有明显扫描错误，先给出最可能的原文并说明疑点。用简短纯文本，不用表格。' },
@@ -58,7 +94,7 @@ export default defineComponent({
             mode: 'keep' as Mode, manualKey: '',
             savedUrl: '', hasKey: false, unavailable: false, ready: false,
             params: { baseUrl: '', modelName: '', maxTokens: 1000, temperature: 0.7, topP: 1, systemPrompt: '' } as Params,
-            source: '', busy: false, availableModels: [] as string[], balance: ''
+            source: '', online: false, modelNotice: '', busy: false, availableModels: [] as string[], balance: ''
         };
     },
     mounted() {
@@ -75,7 +111,8 @@ export default defineComponent({
     },
     computed: {
         filteredModels(): string[] {
-            return this.availableModels.filter(m => m.toLowerCase().includes(this.search.toLowerCase()));
+            const list = this.online ? this.availableModels : (catalog[this.profile] || []);
+            return list.filter(m => m.toLowerCase().includes(this.search.toLowerCase()));
         },
         keyStatus(): string {
             if (this.mode === 'template') return '模板待保存 · 不含 Key';
@@ -114,6 +151,8 @@ export default defineComponent({
             this.mode = 'keep';
             this.balance = '';
             this.availableModels = [];
+            this.online = false;
+            this.modelNotice = '';
         },
         reset() {
             AI.previewConfig('cancel');
@@ -205,10 +244,16 @@ export default defineComponent({
             try {
                 const data = models ? await AI.getModels() : await AI.getUserBalance();
                 if (request !== this.request) return;
-                if (Array.isArray(data)) this.availableModels = data;
+                if (Array.isArray(data)) {
+                    this.availableModels = data;
+                    this.online = data.length > 0;
+                    this.modelNotice = this.online ? '' : '接口未返回模型';
+                }
                 else this.balance = data;
             } catch {
-                if (request === this.request) this.balance = models ? '获取失败，可手动填写模型 ID' : '余额不可用';
+                if (request !== this.request) return;
+                if (models) this.modelNotice = '刷新失败，保留原列表';
+                else this.balance = '余额不可用';
             } finally {
                 if (request === this.request) this.busy = false;
             }

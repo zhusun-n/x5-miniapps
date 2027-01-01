@@ -46,7 +46,12 @@ private:
 
     std::unordered_map<std::string, std::vector<DictEntry>> pinyinDict;
     std::unordered_set<std::string> pinyinUnits;
-    const size_t MAX_PINYIN_UNIT_LENGTH = 5;
+    const size_t MAX_PINYIN_UNIT_LENGTH = 6;
+    // Pointers to unordered_map keys remain valid across rehashes.
+    std::unordered_multimap<std::string, const std::string *> spellings;
+    std::unordered_multimap<std::string, const std::string *> initials;
+    size_t longest = 0;
+    void indexSpelling(const std::string &key);
 
     void insert(const Pinyin &pinyin, const std::string &hanZi, double freq);
     double getFreq(const Pinyin &pinyin, const std::string &hanZi);

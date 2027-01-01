@@ -22,44 +22,50 @@ ScanInput::ScanInput() : database("/userdisk/database/history.db") {}
 
 void ScanInput::initialize(ScanInputCallback callback)
 {
+    std::lock_guard<std::mutex> lock(guard);
     if (initialized)
         return;
 
+    initialized = true;
     this->scanListenThread = std::make_unique<std::thread>(
         [this, callback]()
         {
-            std::string lastString = "";
+            std::string lastString;
+            bool first = true;
             while (this->initialized)
             {
-                auto historyData = database.select("table_history")
-                                       .select("word")
-                                       .order("timestamp", false)
-                                       .limit(1)
-                                       .execute();
-                if (historyData.size())
-                {
-                    std::string currentString = historyData[0]["word"];
-                    if (currentString != lastString)
+                try {
+                    auto historyData = database.select("table_history")
+                                           .select("word")
+                                           .order("timestamp", false)
+                                           .limit(1)
+                                           .execute();
+                    if (historyData.size())
                     {
-                        if (lastString != "")
+                        std::string currentString = historyData[0]["word"];
+                        if (!currentString.empty() && currentString != lastString)
                         {
-                            system("miniapp_cli start 8001749644971193 softKeyboard");
-                            callback(currentString);
+                            if (!first && initialized)
+                            {
+                                system("miniapp_cli start 8001749644971193 softKeyboard");
+                                if (initialized) callback(currentString);
+                            }
+                            lastString = currentString;
                         }
-                        lastString = currentString;
                     }
-                }
-                sleep(1);
+                    first = false;
+                } catch (const std::exception &) { /* history may be temporarily unavailable */ }
+                for (int i=0;i<5 && initialized;++i) usleep(100000);
             }
         });
 
-    initialized = true;
 }
 void ScanInput::deinitialize()
 {
+    std::lock_guard<std::mutex> lock(guard);
     if (!initialized)
         return;
 
     initialized = false;
-    this->scanListenThread->join();
+    if (scanListenThread && scanListenThread->joinable()) scanListenThread->join();
 }

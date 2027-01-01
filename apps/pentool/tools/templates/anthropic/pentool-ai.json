@@ -1,5 +1,5 @@
 {
   "profile": "anthropic",
   "baseUrl": "https://api.anthropic.com/v1/",
-  "modelName": "claude-sonnet-4-6"
+  "modelName": "claude-sonnet-5-6"
 }

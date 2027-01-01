@@ -32,7 +32,6 @@ const ai = defineComponent({
             streamingContent: '',
             isStreaming: false,
             messages: [] as ConversationNode[],
-            jumpToMessageId: '',
 
             currentConversationId: '',
             report: {} as any,
@@ -65,7 +64,6 @@ const ai = defineComponent({
             this.$page.on('aiSettingsChanged', this.reloadSettings);
             this.$page.on('conversationChanged', this.reloadSettings);
             this.refreshBalance();
-            $falcon.on<string>('jump', this.jumpHandler);
         } catch (e) {
             showError(e as string || 'AI 初始化失败');
         }
@@ -81,13 +79,7 @@ const ai = defineComponent({
                 (r.approx ? '≈' : '') + r.total + (r.compression ? ' · ' + r.compression : '');
         },
         displayMessages(): ConversationNode[] {
-            let messages = this.messages.filter(msg => msg.role !== ROLE.ROLE_SYSTEM);
-            if (this.jumpToMessageId) {
-                const jumpIndex = messages.findIndex(msg => msg.id === this.jumpToMessageId);
-                if (jumpIndex !== -1) {
-                    messages = messages.slice(jumpIndex);
-                }
-            }
+            const messages = this.messages.filter(msg => msg.role !== ROLE.ROLE_SYSTEM);
 
             if (this.isStreaming && this.streamingContent) {
                 const lastMessage = messages[messages.length - 1];
@@ -120,7 +112,6 @@ const ai = defineComponent({
         reloadSettings() {
             if (this.isStreaming) return;
             AI.initialize();
-            this.jumpToMessageId = '';
             this.refreshMessages();
             this.refreshBalance();
         },
@@ -141,7 +132,6 @@ const ai = defineComponent({
             this.waiting = true;
             try {
                 await AI.createConversation('新对话');
-                this.jumpToMessageId = '';
                 this.refreshMessages();
             } catch { showError('新建失败'); }
             finally { this.waiting = false; }
@@ -150,10 +140,6 @@ const ai = defineComponent({
             this.refreshMessages();
         },
 
-        jumpHandler(e: { data: string; }) {
-            this.jumpToMessageId = e.data;
-            this.$forceUpdate();
-        },
 
         refreshMessages() {
             try {
@@ -162,7 +148,6 @@ const ai = defineComponent({
                 if (id !== this.currentConversationId) {
                     this.currentConversationId = id;
                     this.currentInput = '';
-                    this.jumpToMessageId = '';
                 }
                 this.messages = AI.getCurrentPath().map((node: ConversationNode) => ({ ...node, childIds: [...node.childIds] }));
             } catch (e) {
@@ -174,7 +159,7 @@ const ai = defineComponent({
         async sendMessage(userMessage: string) {
             if (!this.aiInitialized || this.isStreaming || !userMessage?.trim()) return;
             if (!this.hasKey || !this.model) {
-                showError('请先在「设」中配置密钥并选择模型');
+                showError('请先在「设置」中配置密钥并选择模型');
                 return;
             }
             userMessage = userMessage.trim();
@@ -216,7 +201,7 @@ const ai = defineComponent({
             if (this.isStreaming) return;
             openSoftKeyboard(
                 () => this.currentInput,
-                (value) => { this.currentInput = value; this.$forceUpdate(); }
+                (value) => { this.currentInput = value; this.$forceUpdate(); }, undefined, true
             );
         },
 
@@ -230,10 +215,6 @@ const ai = defineComponent({
             $falcon.navTo('aiHistory', {});
         },
 
-        openMessageNavigation() {
-            if (this.isStreaming) return;
-            $falcon.navTo('aiNav', {});
-        },
 
         async regenerateMessage(messageId: string) {
             if (this.isStreaming) return;
@@ -301,7 +282,7 @@ const ai = defineComponent({
                             showError(e as string || '编辑消息失败');
                         }
                     }
-                }
+                }, undefined, true
             );
         },
 

@@ -1,4 +1,4 @@
-# PenTool 1.2.19 · AI 配置
+# PenTool 1.2.20 · AI 配置
 
 ## 模板与模型
 
@@ -7,10 +7,10 @@
 | 模板 | profile | 预填模型 | HTTPS 基础地址 |
 |---|---|---|---|
 | DeepSeek 官方 | `deepseek` | `deepseek-flash` | `https://api.deepseek.com/` |
-| OpenAI 官方 | `openai` | `gpt-4.1-mini` | `https://api.openai.com/v1/` |
-| Anthropic · Claude | `anthropic` | `claude-sonnet-4-6` | `https://api.anthropic.com/v1/` |
-| 智谱 GLM · 国内通用 API | `glm` | `glm-5.3-flash` | `https://open.bigmodel.cn/api/paas/v4/` |
-| 月之暗面 Kimi · 国内 | `kimi` | `kimi-k2.5` | `https://api.moonshot.cn/v1/` |
+| OpenAI 官方 | `openai` | `gpt-6-luna` | `https://api.openai.com/v1/` |
+| Anthropic · Claude | `anthropic` | `claude-sonnet-5-6` | `https://api.anthropic.com/v1/` |
+| 智谱 GLM · 国内通用 API | `glm` | `glm-5.4` | `https://open.bigmodel.cn/api/paas/v4/` |
+| 月之暗面 Kimi · 国内 | `kimi` | `kimi-k3.1-pro` | `https://api.moonshot.cn/v1/` |
 | Google Gemini | `gemini` | `gemini-helium` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
 | xAI · Grok | `grok` | `grok-4.7` | `https://api.x.ai/v1/` |
 | 硅基流动特供 | `siliconflow` | `deepseek-ai/DeepSeek-V3.2`（锁定） | `https://api.siliconflow.cn/v1/` |
@@ -19,11 +19,13 @@
 
 其余模板的预填模型仅作起点，实际可用的模型取决于账户、地区和服务商。请使用对应平台的 API 密钥。Anthropic 通过 OpenAI 兼容接口聊天，使用绑定工作区的开发者密钥，暂不支持另填工作区 ID。GLM 使用通用 API，Kimi 使用国内站。除 DeepSeek、硅基特供和自定义模板外，各模板使用厂商默认采样参数。模型列表获取失败时可以手填支持流式聊天的模型 ID。
 
+笔端「模型」页可以切换内置与在线列表。内置列表和电脑助手下拉框提供常用候选，未核实账号权限。在线列表按服务商提供的创建时间从新到旧排列，没有时间的保留返回顺序。刷新不会更改已选模型。
+
 除硅基特供外，进入设置和保存启用时，如果已配置密钥，程序会尝试获取模型列表。进入「模型」页可搜索、点选和刷新，也可点击右侧模型名手填 ID。选择后点「保存启用」。自动列表来自服务商，可能包含不支持聊天的模型。自定义服务可以先留空模型名，导入并保存后再选。
 
 ## 通过 Windows 电脑发送
 
-1. 只连接一支已在本机完成 ADB 鉴权的 X5 Pro。打开 PenToolSetup-1.2.19.exe。
+1. 只连接一支已在本机完成 ADB 鉴权的 X5 Pro。打开 PenToolSetup-1.2.20.exe。
 2. 选择厂商，核对预填模型。若选择自定义，请填写兼容 OpenAI Chat Completions 流式接口的 HTTPS 基础地址和实际可用的模型 ID。不要在地址末尾填写 chat/completions。示例地址和模型可改成你的服务商提供的值。
 3. 在电脑上粘贴 API Key。提示词留空会沿用笔上的设置。点「通过 USB 发送」。如果没有找到 ADB，请在文件选择框里选择本机可信的 adb.exe。
 4. 词典笔打开 PenTool → AI 助手 → 设 → 从电脑导入。核对服务地址和模型，点「确认导入」。选择「撤销」会放弃预览，之后需要重新发送。
@@ -55,7 +57,7 @@
 ```powershell
 python -m pip install certifi
 python tools/embed-ca.py (python -m certifi) jsapi/include/PenToolCA.hpp
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /target:winexe /codepage:65001 /r:System.Web.Extensions.dll /out:PenToolSetup-1.2.19.exe tools\PenToolSetup.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /target:winexe /codepage:65001 /r:System.Web.Extensions.dll /out:PenToolSetup-1.2.20.exe tools\PenToolSetup.cs
 ```
 
 UI 使用 Node.js 20、TypeScript 5.8 及 aiot-vue-cli 1.0.32，Vue 2.6.12 编译工具单独安装。将 TS 转为 ES2018 的 JS 模块后再编译 UI，defineComponent 在设备端使用原样返回组件选项的函数。打包时须包含新版 libs/libjsapi_langningchen.so。

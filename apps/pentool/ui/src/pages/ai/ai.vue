@@ -19,7 +19,7 @@
 
 <template>
     <div>
-        <div class="container" style="display: flex; flex-direction: column;">
+        <div class="chat" style="display: flex; flex-direction: column;">
             <div class="meter">
                 <text class="session" @click="openHistory">{{ (report.title || '新对话').slice(0,10) }}</text>
                 <text class="usage" @click="openSettings">{{ usageLabel }}</text>
@@ -37,37 +37,31 @@
                         <div v-if="!isStreaming && (message.role === 0 || message.role === 1)"
                             :class="message.role === 0 ? 'message-actions-user' : 'message-actions'">
                             <text v-if="message.role === 0" @click="editUserMessage(message.id)"
-                                :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">编</text>
-                            <text v-if="message.role === 0 && message.id === messages[messages.length - 1].id" @click="generateResponse" class="square-btn">试</text>
+                                :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">编辑</text>
+                            <text v-if="message.role === 0 && message.id === messages[messages.length - 1].id" @click="generateResponse" class="square-btn">重试</text>
                             <text v-if="message.role === 1" @click="regenerateMessage(message.id)"
-                                :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">重</text>
-                            <text @click="switchVariant(message.id, -1, message.role === 1)"
+                                :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">重答</text>
+                            <text v-if="getVariantInfo(message.id) !== '1/1'" @click="switchVariant(message.id, -1, message.role === 1)"
                                 :class="'square-btn' + ((canGoVariant(message.id, -1) && !isStreaming) ? '' : ' square-btn-disabled')">左</text>
-                            <text class="action-text">{{ getVariantInfo(message.id) }}</text>
-                            <text @click="switchVariant(message.id, 1, message.role === 1)"
+                            <text v-if="getVariantInfo(message.id) !== '1/1'" class="action-text">{{ getVariantInfo(message.id) }}</text>
+                            <text v-if="getVariantInfo(message.id) !== '1/1'" @click="switchVariant(message.id, 1, message.role === 1)"
                                 :class="'square-btn' + ((canGoVariant(message.id, 1) && !isStreaming) ? '' : ' square-btn-disabled')">右</text>
                         </div>
                     </div>
                 </scroller>
 
                 <div class="side-buttons">
-                    <text class="square-btn" @click="isStreaming ? stopGeneration() : $page.finish()">返</text>
-                    <text class="square-btn" @click="newChat">新</text>
-                    <text @click="openHistory"
-                        :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">历</text>
-                    <text @click="openMessageNavigation"
-                        :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">导</text>
-                    <text @click="openSettings"
-                        :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">设</text>
+                    <text class="rail" @click="isStreaming ? stopGeneration() : $page.finish()">{{ isStreaming ? '停止' : '返回' }}</text>
+                    <text class="rail" @click="newChat">新对话</text>
+                    <text class="rail" @click="openHistory">历史</text>
+                    <text class="rail" @click="openSettings">设置</text>
                 </div>
             </div>
-
-            <div class="item">
-                <text :class="'item-input' + (isStreaming ? ' item-input-disabled' : '')" @click="loadSoftKeyboard">{{
-                    currentInput || '点击输入...' }}</text>
-                <text v-if="!isStreaming" @click="sendMessage(this.currentInput)"
-                    :class="'square-btn square-btn-' + (this.canSendMessage ? 'primary' : 'disabled')">发</text>
-                <text v-else @click="stopGeneration" class="square-btn square-btn-danger">停</text>
+            <div class="composer">
+                <text class="draft" @click="loadSoftKeyboard">{{ currentInput || '点击输入 · 拼音 / 扫描' }}</text>
+                <text v-if="!isStreaming" @click="sendMessage(currentInput)"
+                    :class="'send' + (canSendMessage ? ' square-btn-primary' : ' square-btn-disabled')">发送</text>
+                <text v-else @click="stopGeneration" class="send square-btn-danger">停止</text>
             </div>
         </div>
         <ToastMessage />

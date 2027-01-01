@@ -4,6 +4,7 @@
 #include <Exceptions/NetworkError.hpp>
 #include <algorithm>
 #include <chrono>
+#include <map>
 
 namespace {
 using Json = nlohmann::json;
@@ -59,6 +60,9 @@ struct Request {
         if (profile == Profiles::deep && !stream) payload["thinking"] = {{"type","disabled"}};
         if ((profile == "kimi" && model == "kimi-k2.5") || (profile == "glm" && model == "glm-5.3-flash"))
             payload["thinking"] = {{"type","disabled"}};
+        if ((profile == "kimi" && model.rfind("kimi-k3.1-pro",0)==0) ||
+            (profile == "openai" && model.rfind("gpt-6",0)==0))
+            payload["reasoning_effort"] = "low";
         if (stream && (profile == Profiles::deep || profile == "openai" || profile == "anthropic" || profile == "gemini" || profile == "grok")) payload["stream_options"] = {{"include_usage",true}};
         auto response = Fetch::fetch(url + "chat/completions", FetchOptions("POST",
             {{"Authorization","Bearer " + key},{"Content-Type","application/json"}},
@@ -235,14 +239,32 @@ std::vector<std::string> AI::getModels() {
         options.headers = {{"x-api-key",key},{"anthropic-version","2023-06-01"}};
     else
         options.headers = {{"Authorization","Bearer "+key}};
-    auto response = Fetch::fetch(url+"models",options);
-    if (!response.isOk()) THROW_NETWORK_ERROR(response.status);
     std::vector<std::string> ids;
-    auto body = response.json();
-    for (const auto &entry : body.at("data"))
-        if (entry.contains("id") && entry["id"].is_string()) ids.push_back(entry["id"]);
-    std::sort(ids.begin(),ids.end());
-    ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
+    std::map<std::string, long long> created;
+    std::string cursor;
+    for (int page=0; page<20; ++page) {
+        auto response = Fetch::fetch(url+"models"+cursor, options);
+        if (!response.isOk()) THROW_NETWORK_ERROR(response.status);
+        auto body = response.json();
+        for (const auto &entry : body.at("data")) {
+            if (!entry.contains("id") || !entry["id"].is_string()) continue;
+            const auto name = entry["id"].get<std::string>();
+            if (name.empty() || name.size()>256 || name.find_first_of(" \r\n\t")!=std::string::npos) continue;
+            if (created.emplace(name,0).second) ids.push_back(name);
+            if (entry.contains("created") && entry["created"].is_number_integer())
+                created[name] = entry["created"].get<long long>();
+        }
+        if (id!="anthropic" || !body.value("has_more",false)) break;
+        const auto last = body.value("last_id","");
+        if (last.empty() || last.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")!=std::string::npos) break;
+        const auto next = "?after_id="+last;
+        if (cursor==next) break;
+        cursor = next;
+    }
+    // Keep provider ordering when no creation timestamps are supplied.
+    std::stable_sort(ids.begin(),ids.end(),[&](const auto &a,const auto &b){
+        return created.at(a)>created.at(b);
+    });
     return ids;
 }
 

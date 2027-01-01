@@ -325,7 +325,7 @@ export default class Editor {
         });
 
         ScanInput.on('scan_input', (data: string) => {
-            this.handleInput(data);
+            if (this.scanEnabled && typeof data === 'string') this.handleInput(data);
         });
     }
 

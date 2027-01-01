@@ -20,7 +20,8 @@ import { showWarning } from '../components/ToastMessage';
 export function openSoftKeyboard(
     get: () => string,
     set: (value: string) => void,
-    validate?: (value: string) => string | undefined
+    validate?: (value: string) => string | undefined,
+    chinese = false
 ) {
     const currentValue = get();
 
@@ -43,5 +44,5 @@ export function openSoftKeyboard(
     };
 
     $falcon.on('softKeyboard', handler);
-    $falcon.navTo('softKeyboard', { data: currentValue });
+    $falcon.navTo('softKeyboard', { data: currentValue, chinese });
 }

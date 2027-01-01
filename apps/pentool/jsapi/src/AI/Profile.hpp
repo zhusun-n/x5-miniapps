@@ -11,10 +11,10 @@ struct Template {
 inline const Template &lookup(const std::string &id) {
     static constexpr Template templates[] = {
         {"deepseek", "https://api.deepseek.com/", "deepseek-flash"},
-        {"openai", "https://api.openai.com/v1/", "gpt-4.1-mini"},
-        {"anthropic", "https://api.anthropic.com/v1/", "claude-sonnet-4-6"},
-        {"glm", "https://open.bigmodel.cn/api/paas/v4/", "glm-5.3-flash"},
-        {"kimi", "https://api.moonshot.cn/v1/", "kimi-k2.5"},
+        {"openai", "https://api.openai.com/v1/", "gpt-6-luna"},
+        {"anthropic", "https://api.anthropic.com/v1/", "claude-sonnet-5-6"},
+        {"glm", "https://open.bigmodel.cn/api/paas/v4/", "glm-5.4"},
+        {"kimi", "https://api.moonshot.cn/v1/", "kimi-k3.1-pro"},
         {"gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-helium"},
         {"grok", "https://api.x.ai/v1/", "grok-4.7"},
         {silicon, "https://api.siliconflow.cn/v1/", "deepseek-ai/DeepSeek-V3.2"},

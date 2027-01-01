@@ -1,5 +1,5 @@
 {
   "profile": "openai",
   "baseUrl": "https://api.openai.com/v1/",
-  "modelName": "gpt-4.1-mini"
+  "modelName": "gpt-6-luna"
 }

@@ -18,514 +18,224 @@
 import { IME, ScanInput } from 'langningchen';
 import Editor from '../../editor/editor';
 import { defineComponent } from 'vue';
-import { Candidate, Pinyin } from '../../@types/langningchen';
-import { getCharWidth, getPositionWidth } from '../../utils/charUtils';
-export type SoftKeyboardOption = {
-    data: string;
-};
+import { Candidate } from '../../@types/langningchen';
 
-// X5 Pro: 32px preview, 32px composition strip and five rows of keys.
-const maxColumns = 99;
-const maxLines = 2;
-const candidateWidth = (word: string) => Math.min(616, word.length * 18 + 36);
+export type SoftKeyboardOption = { data: string; chinese?: boolean };
+type Panel = 'letters' | 'digits' | 'symbols' | 'edit';
+type Key = { slot: string; id: string; label: string; style: Record<string,string> };
+const candidateWidth = (c:Candidate) => Math.min(414, Math.max(72, c.hanZi.length * 23 + 22));
+const letters = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+const digits = ['1234567890', '@#%+-=.:/', ',?!_()&'];
+const symbols = ['[]{}<>|~^*', "'\";\\$" + String.fromCharCode(96) + '，。？', '！：、；《》…'];
+const shortcuts: Record<string,string> = { 全选:'a', 剪切:'x', 复制:'c', 粘贴:'v', 撤销:'z', 重做:'y' };
+const edits: Record<string,string> = { 左移:'ArrowLeft', 右移:'ArrowRight', 上移:'ArrowUp', 下移:'ArrowDown',
+    行首:'Home', 行尾:'End', 选择:'Shift', 制表:'Tab', 后删:'Delete', 覆盖:'Insert' };
 
-const softKeyboard = defineComponent({
+export default defineComponent({
     data() {
         return {
             $page: {} as FalconPage<SoftKeyboardOption>,
             editor: null as Editor | null,
-            isChineseMode: false,
-            currentPinyin: '',
-            candidates: [] as Candidate[],
-            imeReady: false,
-            initializing: false,
-            imeError: false,
-            closed: false,
-            candidatePageIndex: 0,
-            selectedCandidateIndex: 0,
-            pinyinHistory: [] as Pinyin,
-            hanZiHistory: '' as string,
+            panel: 'letters' as Panel, chinese: false, caps: false,
+            ready: false, loading: false, closed: false, notice: '',
+            spelling: '', candidates: [] as Candidate[], page: 0,
         };
     },
     mounted() {
-        this.editor = new Editor(maxColumns, maxLines);
-        this.editor.handleInput(this.$page.loadOptions.data);
+        this.editor = new Editor(44,1);
+        this.editor.handleInput(this.$page.loadOptions.data || '');
         this.$page.$npage.setSupportBack(false);
-        this.$page.$npage.on("backpressed", this.close);
+        this.$page.$npage.on('backpressed',this.close);
+        if (this.$page.loadOptions.chinese) this.enableChinese();
     },
     beforeDestroy() {
-        this.$page.$npage.off("backpressed", this.close);
-        ScanInput.deinitialize();
+        this.closed = true;
+        this.$page.$npage.off('backpressed',this.close);
+        if (this.editor?.scanEnabled) this.editor.pressKey('Scan');
     },
     computed: {
-        allChars() {
-            if (!this.editor) return [];
-
-            const chars: any[] = [];
-            const { row, col } = this.editor.cursor.pos;
-            const baseCharWidth = 8;
-            const lineHeight = 16;
-
-            const selectionRange = this.editor.selection.getNormalizedRange();
-            const visibleLines = this.editor.getVisibleLines();
-
-            visibleLines.forEach(lineInfo => {
-                const { logicalRow, startCharIndex, displayRow, line } = lineInfo;
-                const scrollOffsetWidth = getPositionWidth(line, startCharIndex, baseCharWidth);
-
-                const maxVisibleWidth = this.editor!.maxColumns * baseCharWidth;
-
-                let currentWidth = 0;
-                let charIndex = startCharIndex;
-
-                while (charIndex < line.length && currentWidth < maxVisibleWidth) {
-                    const char = line[charIndex];
-                    const charWidth = getCharWidth(char, baseCharWidth);
-
-                    if (currentWidth + charWidth > maxVisibleWidth) {
-                        break;
-                    }
-
-                    const isCursor = (logicalRow === row && charIndex === col);
-                    let isSelected = false;
-
-                    if (selectionRange) {
-                        const { start, end } = selectionRange;
-                        if (logicalRow > start.row && logicalRow < end.row) {
-                            isSelected = true;
-                        } else if (logicalRow === start.row && logicalRow === end.row) {
-                            isSelected = charIndex >= start.col && charIndex < end.col;
-                        } else if (logicalRow === start.row) {
-                            isSelected = charIndex >= start.col;
-                        } else if (logicalRow === end.row) {
-                            isSelected = charIndex < end.col;
-                        }
-                    }
-
-                    chars.push({
-                        id: `char-${logicalRow}-${charIndex}`,
-                        text: char,
-                        isCursor,
-                        isSelected,
-                        style: {
-                            position: 'absolute',
-                            left: `${currentWidth}px`,
-                            top: `${displayRow * lineHeight}px`,
-                            width: `${charWidth}px`,
-                            height: `${lineHeight}px`
-                        }
-                    });
-
-                    if (isCursor && this.editor && this.editor.insertMode) {
-                        chars.push({
-                            id: `cursor-line-${logicalRow}-${charIndex}`,
-                            text: '',
-                            isCursor: false,
-                            isSelected: false,
-                            style: {
-                                position: 'absolute',
-                                left: `${currentWidth}px`,
-                                top: `${displayRow * lineHeight}px`,
-                                width: '1px',
-                                height: `${lineHeight}px`,
-                                backgroundColor: 'white',
-                                zIndex: 7
-                            }
-                        });
-                    }
-
-                    currentWidth += charWidth;
-                    charIndex++;
-                }
-
-                if (logicalRow === row && col >= startCharIndex && col >= line.length) {
-                    const cursorWidth = getPositionWidth(line, col, baseCharWidth) - scrollOffsetWidth;
-
-                    if (cursorWidth >= 0 && cursorWidth < maxVisibleWidth) {
-                        chars.push({
-                            id: `char-${logicalRow}-${col}`,
-                            text: ' ',
-                            isCursor: true,
-                            isSelected: false,
-                            style: {
-                                position: 'absolute',
-                                left: `${cursorWidth}px`,
-                                top: `${displayRow * lineHeight}px`,
-                                width: `${baseCharWidth}px`,
-                                height: `${lineHeight}px`
-                            }
-                        });
-
-                        if (this.editor && this.editor.insertMode) {
-                            chars.push({
-                                id: `cursor-line-${logicalRow}-${col}`,
-                                text: '',
-                                isCursor: false,
-                                isSelected: false,
-                                style: {
-                                    position: 'absolute',
-                                    left: `${cursorWidth}px`,
-                                    top: `${displayRow * lineHeight}px`,
-                                    width: '1px',
-                                    height: `${lineHeight}px`,
-                                    backgroundColor: 'white',
-                                    zIndex: 7
-                                }
-                            });
-                        }
-                    }
-                }
-            });
-
-            return chars;
-        },
-
-        keyboardKeys(this: any) {
-            const keyHeight = 38;
-            const standardKeyWidth = 44;
-            const fontSize = 20;
-
-            const keyboardLayout = [
-                [
-                    { value: '`', displayText: '`' },
-                    { value: '1', displayText: '1' },
-                    { value: '2', displayText: '2' },
-                    { value: '3', displayText: '3' },
-                    { value: '4', displayText: '4' },
-                    { value: '5', displayText: '5' },
-                    { value: '6', displayText: '6' },
-                    { value: '7', displayText: '7' },
-                    { value: '8', displayText: '8' },
-                    { value: '9', displayText: '9' },
-                    { value: '0', displayText: '0' },
-                    { value: '-', displayText: '-' },
-                    { value: '=', displayText: '=' },
-                    { value: 'Backspace', displayText: '退格', width: 2 },
-                    { value: 'Insert', displayText: 'ins' },
-                    { value: 'Home', displayText: 'hm' },
-                    { value: 'PageUp', displayText: 'pu' },
-                ],
-                [
-                    { value: 'Tab', displayText: 'Tab', width: 1.5 },
-                    { value: 'q', displayText: 'Q' },
-                    { value: 'w', displayText: 'W' },
-                    { value: 'e', displayText: 'E' },
-                    { value: 'r', displayText: 'R' },
-                    { value: 't', displayText: 'T' },
-                    { value: 'y', displayText: 'Y' },
-                    { value: 'u', displayText: 'U' },
-                    { value: 'i', displayText: 'I' },
-                    { value: 'o', displayText: 'O' },
-                    { value: 'p', displayText: 'P' },
-                    { value: '[', displayText: '[' },
-                    { value: ']', displayText: ']' },
-                    { value: '\\', displayText: '\\', width: 1.5 },
-                    { value: 'Delete', displayText: 'del' },
-                    { value: 'End', displayText: 'ed' },
-                    { value: 'PageDown', displayText: 'pd' },
-                ],
-                [
-                    { value: 'CapsLock', displayText: 'Caps', width: 2 },
-                    { value: 'a', displayText: 'A' },
-                    { value: 's', displayText: 'S' },
-                    { value: 'd', displayText: 'D' },
-                    { value: 'f', displayText: 'F' },
-                    { value: 'g', displayText: 'G' },
-                    { value: 'h', displayText: 'H' },
-                    { value: 'j', displayText: 'J' },
-                    { value: 'k', displayText: 'K' },
-                    { value: 'l', displayText: 'L' },
-                    { value: ';', displayText: ';' },
-                    { value: "'", displayText: "'" },
-                    { value: 'Enter', displayText: this.currentPinyin ? '拼音' : '换行', width: 2 },
-                    { value: 'Cancel', displayText: '取消', width: 1.5 },
-                    { value: 'Close', displayText: '完成', width: 1.5 },
-                ],
-                [
-                    { value: 'Shift', displayText: 'Shift', width: 2.5 },
-                    { value: 'z', displayText: 'Z' },
-                    { value: 'x', displayText: 'X' },
-                    { value: 'c', displayText: 'C' },
-                    { value: 'v', displayText: 'V' },
-                    { value: 'b', displayText: 'B' },
-                    { value: 'n', displayText: 'N' },
-                    { value: 'm', displayText: 'M' },
-                    { value: ',', displayText: ',' },
-                    { value: '.', displayText: '.' },
-                    { value: '/', displayText: '/' },
-                    { value: 'Shift', displayText: 'Shift', width: 2.5 },
-                    { value: 'ArrowUp', displayText: '↑', leftOffset: 1 },
-                ],
-                [
-                    { value: 'Control', displayText: 'Ctrl', width: 1.5 },
-                    { value: 'Zh', displayText: this.isChineseMode ? '中文' : '英文', width: 2 },
-                    { value: ' ', displayText: this.candidates.length ? '选词' : '空格', width: 8 },
-                    { value: 'Scan', displayText: '扫描', width: 2 },
-                    { value: 'Control', displayText: 'Ctrl', width: 1.5 },
-                    { value: 'ArrowLeft', displayText: '←' },
-                    { value: 'ArrowDown', displayText: '↓' },
-                    { value: 'ArrowRight', displayText: '→' },
-                ],
-            ];
-
-            const generatedKeys: any[] = [];
-            let keyId = 0;
-
-            keyboardLayout.forEach((row, rowIndex) => {
-                let currentX = 4;
-                const currentY = 64 + rowIndex * keyHeight;
-                row.forEach((keyConfig) => {
-                    const keyWidth = Math.round((keyConfig.width || 1) * standardKeyWidth);
-                    const isActive = this.isKeyActive(keyConfig.value);
-                    if (keyConfig.leftOffset) { currentX += keyConfig.leftOffset * standardKeyWidth; }
-                    let displayText = keyConfig.displayText;
-                    if (this.editor && this.editor.shiftPressed &&
-                        keyConfig.value.trim().length == 1 &&
-                        !/[a-zA-Z]/.test(keyConfig.value)) {
-                        displayText = this.editor.getShiftedChar(keyConfig.value);
-                    }
-                    generatedKeys.push({
-                        id: `key-${keyId++}`,
-                        value: keyConfig.value,
-                        displayText,
-                        isActive,
-                        style: {
-                            left: `${currentX}px`,
-                            top: `${currentY}px`,
-                            width: `${keyWidth}px`,
-                            height: `${keyHeight}px`,
-                            backgroundColor: keyConfig.value === 'Close' ? '#007acc'
-                                : keyConfig.value === 'Cancel' ? '#414751'
-                                : isActive ? '#185d78' : '#222831',
-                            lineHeight: `${keyHeight}px`,
-                            fontSize: `${fontSize}px`,
-                        },
-                    });
-                    currentX += keyWidth;
-                });
-            });
-            return generatedKeys;
-        },
-
-        candidatePages(): Candidate[][] {
-            const pages: Candidate[][] = [];
-            let page: Candidate[] = [];
-            let width = 0;
-            for (const candidate of this.candidates) {
-                const size = candidateWidth(candidate.hanZi);
-                if (page.length === 9 || width + size > 616) {
-                    pages.push(page);
-                    page = [];
-                    width = 0;
-                }
-                page.push(candidate);
-                width += size;
+        preview(): string {
+            if (this.notice) return this.notice;
+            const e = this.editor;
+            if (!e) return '';
+            const { row,col } = e.cursor.pos;
+            const lines = e.textBuffer.data;
+            if (lines.length === 1 && !lines[0]) {
+                if (this.loading) return '正在加载拼音词库…';
+                if (this.spelling) return '点候选词上屏 · 点拼音保留字母';
+                if (e.scanEnabled) return '扫描已开启，请用笔尖扫描';
+                return this.chinese ? '输入拼音，点候选词或按空格' : '英文输入 · 点「中文」切换拼音';
             }
-            if (page.length) pages.push(page);
+            const line = lines[row] || '';
+            // Limit by display width, keeping the caret and its neighbours visible.
+            let left = line.slice(0,col), right = line.slice(col);
+            if (row > 0) left = lines[row-1].slice(-24) + ' [换行] ' + left;
+            if (row+1 < lines.length) right += ' [换行] ' + lines[row+1].slice(0,24);
+            let budget = 472, before = '', after = '';
+            const cost = (c:string) => /[a-z0-9 .,]/.test(c) ? 14 : 24;
+            for (const c of Array.from(left.slice(-44)).reverse()) {
+                if (budget < cost(c) + (right ? 80 : 0)) break;
+                budget -= cost(c);
+                before = c + before;
+            }
+            for (const c of Array.from(right.slice(0,44))) {
+                if (budget < cost(c)) break;
+                budget -= cost(c);
+                after += c;
+            }
+            return (before.length < left.length ? '…' : '') + before + '│' + after + (after.length < right.length ? '…' : '');
+        },
+        pages(): Candidate[][] {
+            const pages: Candidate[][] = [];
+            let used = 0;
+            for (const c of this.candidates) {
+                const size = candidateWidth(c);
+                if (!used || used+size>414) { pages.push([]); used=0; }
+                pages[pages.length-1].push(c);
+                used += size;
+            }
             return pages;
         },
-        visibleCandidates(): Candidate[] {
-            return this.candidatePages[this.candidatePageIndex] || [];
-        },
-        candidateItems() {
-            let left = 180;
-            return this.visibleCandidates.map((candidate, index) => {
-                const width = candidateWidth(candidate.hanZi);
-                const style = { left: left + 'px', width: width + 'px' };
-                left += width;
-                return { index, style, display: (index + 1) + '.' + candidate.hanZi };
-            });
-        },
-        inputHint(): string {
-            if (this.initializing) return '正在加载拼音词库…';
-            if (this.imeError) return '词库加载失败，点击英文键重试';
-            if (!this.currentPinyin) return this.isChineseMode ? '中文拼音   空格选词   − / = 翻页' : '英文输入   点击「英文」切换拼音';
-            const page = this.candidatePages.length > 1
-                ? ' ' + (this.candidatePageIndex + 1) + '/' + this.candidatePages.length : '';
-            return this.currentPinyin.slice(-13) + page;
-        },
-    },
-
-    methods: {
-        close() {
-            this.finishInput(true);
-        },
-        finishInput(commit: boolean) {
-            if (this.closed || !this.editor) return;
-            this.closed = true;
-            if (commit) this.commitPinyin();
-            try {
-                $falcon.trigger('softKeyboard', commit
-                    ? { value: this.editor.textBuffer.data.join('\n') }
-                    : { cancelled: true });
-            } finally {
-                this.$page.finish();
-            }
-        },
-        commitPinyin() {
-            if (!this.currentPinyin) return;
-            this.editor!.handleInput(this.currentPinyin);
-            this.updatePinyin('');
-        },
-        async toggleLanguage() {
-            if (!this.imeReady) {
-                this.initializing = true;
-                this.imeError = false;
-                try {
-                    await IME.initialize();
-                    this.imeReady = true;
-                } catch {
-                    this.imeError = true;
-                    return;
-                } finally {
-                    this.initializing = false;
-                }
-            }
-            if (this.closed) return;
-            this.commitPinyin();
-            this.isChineseMode = !this.isChineseMode;
-        },
-        clicked(key: string) {
-            if (this.closed || !this.editor) return;
-            if (key === 'Close' || key === 'Cancel') return this.finishInput(key === 'Close');
-            if (this.initializing) return;
-            if (key === 'Zh') return this.toggleLanguage();
-            if (this.isChineseMode) this.handleChineseInput(key);
-            else this.editor.pressKey(key);
-            this.$forceUpdate();
-        },
-        handlePunctuationInput(key: string) {
-            const fullWidthPunctuationMap = new Map<string, string>([
-                [',', '，'],
-                ['.', '。'],
-                [';', '；'],
-                [':', '：'],
-                ['?', '？'],
-                ['!', '！'],
-                ['(', '（'],
-                [')', '）'],
-                ['[', '【'],
-                [']', '】'],
-                ['"', '“”'],
-                ["'", "‘’"],
-                ['<', '《'],
-                ['>', '》'],
-                ['\\', '、'],
-                ['/', '、'],
-                ['_', '——'],
-                ['$', '￥'],
-                ['^', '……'],
-                ['`', '·'],
-            ]);
-
-            const symbol = this.editor!.shiftPressed ? this.editor!.getShiftedChar(key) : key;
-            const converted = fullWidthPunctuationMap.get(symbol);
-            if (converted) this.editor!.handleInput(converted);
-            else this.editor!.pressKey(key);
-        },
-        handleChineseInput(key: string) {
-            if (!this.editor!.controlPressed && !this.editor!.shiftPressed && /^[a-zA-Z]$/.test(key)) {
-                this.updatePinyin(this.currentPinyin + key.toLowerCase());
-            } else if (key === 'Backspace' && this.currentPinyin.length > 0) {
-                this.updatePinyin(this.currentPinyin.slice(0, -1));
-            } else if (key === 'Enter' && this.currentPinyin) {
-                this.commitPinyin();
-            } else if (this.candidates.length > 0) {
-                if (/^[1-9]$/.test(key)) {
-                    const index = parseInt(key) - 1;
-                    if (index < this.visibleCandidates.length) {
-                        this.selectCandidate(index);
-                    }
-                } else if (key === ' ') {
-                    this.selectCandidate(this.selectedCandidateIndex);
-                } else if (key === '=' || key === 'PageDown') {
-                    this.nextCandidatePage();
-                } else if (key === '-' || key === 'PageUp') {
-                    this.prevCandidatePage();
-                } else if (key === 'ArrowLeft') {
-                    if (this.selectedCandidateIndex > 0) {
-                        this.selectedCandidateIndex--;
-                    } else if (this.candidatePageIndex > 0) {
-                        this.prevCandidatePage();
-                        this.selectedCandidateIndex = this.visibleCandidates.length - 1;
-                    }
-                } else if (key === 'ArrowRight') {
-                    if (this.selectedCandidateIndex < this.visibleCandidates.length - 1) {
-                        this.selectedCandidateIndex++;
-                    } else {
-                        this.nextCandidatePage();
-                    }
-                } else {
-                    if (key.length === 1) {
-                        this.selectCandidate(this.selectedCandidateIndex);
-                        this.commitPinyin();
-                    }
-                    this.handlePunctuationInput(key);
-                }
+        keys(): Key[] {
+            const out: Key[] = [];
+            const key = (id:string,label:string,x:number,y:number,w:number,h:number,bg='#273547',size=22) => {
+                out.push({slot:x+'-'+y,id,label,style:{left:(32+x)+'px',top:y+'px',width:(w-4)+'px',height:h+'px',
+                    lineHeight:h+'px',fontSize:size+'px',backgroundColor:bg}});
+            };
+            const blue = '#146b9c', muted = '#183149', green = '#08765b';
+            key('Cancel','取消',0,5,94,43,muted);
+            key('Done','完成',640,5,100,43,green);
+            if (this.spelling) {
+                key('Raw',(this.spelling.length>13?'…':'')+this.spelling.slice(-13),0,52,166,44,muted,18);
+                const list = this.pages[this.page] || [];
+                let x=166;
+                const extra = Math.floor((414-list.reduce((v,c)=>v+candidateWidth(c),0))/(list.length||1));
+                list.forEach((c,i)=>{
+                    const w=candidateWidth(c)+extra;
+                    key('pick'+i,c.hanZi,x,52,w,44,i===0 ? blue : '#283e53',22);
+                    x+=w;
+                });
+                if (!list.length) key('RawHint',this.loading?'加载中…':'继续拼音 · 点左侧保留字母',166,52,414,44,muted,18);
+                key('Prev','上页',580,52,80,44,this.page ? blue : muted,19);
+                key('Next','下页',660,52,80,44,this.page+1<this.pages.length ? blue : muted,19);
             } else {
-                if (key.length === 1) this.commitPinyin();
-                this.handlePunctuationInput(key);
+                const tabs = ['中文','英文','123','符号','编辑','扫描','左移','右移'];
+                const current = this.panel==='letters' ? (this.chinese?0:1) : this.panel==='digits'?2:this.panel==='symbols'?3:4;
+                tabs.forEach((t,i)=>key(t,i===1 && current===1 ? (this.caps?'ABC':'abc') : t,i*92,52,i===7?96:92,44,
+                    i===current?blue:i===5 && this.editor?.scanEnabled?green:muted,20));
             }
-        },
-
-        updatePinyin(newPinyin: string) {
-            this.currentPinyin = newPinyin;
-            if (!newPinyin) {
-                this.pinyinHistory = [];
-                this.hanZiHistory = '';
+            if (this.panel==='edit') {
+                [['全选','剪切','复制','粘贴','撤销','重做'],['行首','上移','下移','行尾','选择','覆盖'],
+                 ['制表','后删','Backspace','Space','Enter','返回']].forEach((row,r)=>row.forEach((id,i)=>{
+                    const label=({Backspace:'删除',Space:'空格',Enter:'换行'} as Record<string,string>)[id] || id;
+                    const active = id==='选择' && this.editor?.shiftPressed || id==='覆盖' && !this.editor?.insertMode;
+                    key(id,label,i*123,100+r*50,123,46,active || id==='返回'?blue:muted);
+                }));
+            } else {
+                const layout = this.panel==='letters' ? letters : this.panel==='digits' ? digits : symbols;
+                layout.forEach((row,r)=>Array.from(row).forEach((c,i)=>{
+                    const name=this.caps && !this.chinese && this.panel==='letters'?c.toUpperCase():c;
+                    key(c,name,i*74,100+r*50,74,46,'#273547',26);
+                }));
+                key('Backspace','删除',666,150,74,46,'#68404a',20);
+                key('Space',this.spelling?'选词':'空格',518,200,120,46,blue);
+                key('Enter','换行',638,200,102,46,muted);
             }
-            this.candidates = newPinyin ? IME.getCandidates(newPinyin) : [];
-            this.candidatePageIndex = 0;
-            this.selectedCandidateIndex = 0;
-        },
-
-        selectCandidate(index: number) {
-            if (index >= 0 && index < this.visibleCandidates.length) {
-                const candidate = this.visibleCandidates[index];
-                this.editor!.handleInput(candidate.hanZi);
-                IME.updateWordFrequency(candidate.pinyin, candidate.hanZi);
-                this.pinyinHistory.push(...candidate.pinyin);
-                this.hanZiHistory += candidate.hanZi;
-                const newPinyin = this.currentPinyin.slice(candidate.pinyin.join('').length);
-                if (!newPinyin && this.hanZiHistory !== candidate.hanZi) {
-                    IME.updateWordFrequency(this.pinyinHistory, this.hanZiHistory);
-                }
-                this.updatePinyin(newPinyin);
-            }
-        },
-
-        nextCandidatePage() {
-            if (this.candidatePageIndex < this.candidatePages.length - 1) {
-                this.candidatePageIndex++;
-                this.selectedCandidateIndex = 0;
-            }
-        },
-
-        prevCandidatePage() {
-            if (this.candidatePageIndex > 0) {
-                this.candidatePageIndex--;
-                this.selectedCandidateIndex = 0;
-            }
-        },
-
-        isKeyActive(key: any) {
-            if (!this.editor) return false;
-            switch (key) {
-                case 'CapsLock':
-                    return this.editor.capsLock;
-                case 'Shift':
-                    return this.editor.shiftPressed;
-                case 'Control':
-                    return this.editor.controlPressed;
-                case 'Insert':
-                    return this.editor.insertMode;
-                case 'Scan':
-                    return this.editor.scanEnabled;
-                default:
-                    return false;
-            }
+            return out;
         }
     },
+    methods: {
+        async enableChinese() {
+            this.chinese=true;
+            this.caps=false;
+            if (this.ready || this.loading) return;
+            this.loading=true;
+            try {
+                await IME.initialize();
+                this.ready=true;
+                if (!this.closed) this.compose(this.spelling);
+            } catch {
+                this.chinese=false;
+                this.notice='词库不可用，点中文重试';
+            } finally { this.loading=false; }
+        },
+        compose(s:string) {
+            this.spelling=s;
+            this.page=0;
+            this.candidates = s && this.ready ? IME.getCandidates(s) : [];
+        },
+        choose(i:number) {
+            const c=(this.pages[this.page] || [])[i];
+            if (!c) return;
+            this.editor!.handleInput(c.hanZi);
+            this.compose(this.spelling.slice(c.pinyin.join('').length));
+            if (c.hanZi.length===c.pinyin.length && c.hanZi.length<=6 && c.freq>0) {
+                try { IME.updateWordFrequency(c.pinyin,c.hanZi); } catch { /* learning is optional */ }
+            }
+        },
+        commit(): boolean {
+            if (this.spelling && this.loading) return false;
+            while (this.spelling && this.candidates.length) {
+                const n=this.spelling.length;
+                this.choose(0);
+                if (n===this.spelling.length) break;
+            }
+            if (this.spelling) {
+                this.editor!.handleInput(this.spelling);
+                this.compose('');
+            }
+            return true;
+        },
+        close() { this.finish(true); },
+        finish(save:boolean) {
+            if (this.closed || !this.editor || (save && !this.commit())) return;
+            this.closed=true;
+            try {
+                $falcon.trigger('softKeyboard',save ? {value:this.editor.textBuffer.data.join('\n')} : {cancelled:true});
+            } finally { this.$page.finish(); }
+        },
+        tapSlot(slot:string) {
+            // A quick tap after switching panels must resolve against the new layout.
+            const current = this.keys.find(k => k.slot===slot);
+            if (current) this.clicked(current.id);
+        },
+        clicked(id:string) {
+            const e=this.editor;
+            if (!e || this.closed) return;
+            this.notice='';
+            if (id==='Cancel' || id==='Done') return this.finish(id==='Done');
+            if (id==='Prev') { this.page=Math.max(0,this.page-1); return; }
+            if (id==='Next') { if (this.page+1<this.pages.length) this.page++; return; }
+            if (id.startsWith('pick')) return this.choose(Number(id.slice(4)));
+            if (id==='RawHint') return;
+            if (id==='Raw') { e.handleInput(this.spelling); return this.compose(''); }
+            if (id==='Backspace' && this.spelling) return this.compose(this.spelling.slice(0,-1));
+            if (id==='Space' && this.spelling) {
+                if (this.candidates.length) this.choose(0);
+                else this.commit();
+                return;
+            }
+            if (this.panel==='letters' && this.chinese && /^[a-z]$/.test(id)) {
+                if (this.spelling.length>=64 && !this.commit()) return;
+                return this.compose(this.spelling+id);
+            }
+            if (!this.commit()) return;
+            if (id==='中文') { this.panel='letters'; return this.enableChinese(); }
+            if (id==='英文') {
+                this.caps = this.panel==='letters' && !this.chinese && !this.caps;
+                this.chinese=false;
+                this.panel='letters';
+            } else if (id==='123') this.panel='digits';
+            else if (id==='符号') this.panel='symbols';
+            else if (id==='编辑') this.panel='edit';
+            else if (id==='返回') this.panel='letters';
+            else if (id==='扫描') e.pressKey('Scan');
+            else if (shortcuts[id]) { e.controlPressed=true; e.pressKey(shortcuts[id]); e.controlPressed=false; }
+            else if (edits[id]) e.pressKey(edits[id]);
+            else if (id==='Space') e.handleInput(' ');
+            else if (id.length===1) e.handleInput(this.caps && this.panel==='letters' ? id.toUpperCase() : id);
+            else e.pressKey(id);
+            this.$forceUpdate();
+        }
+    }
 });
-
-export default softKeyboard;

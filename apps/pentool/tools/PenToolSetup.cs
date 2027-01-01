@@ -9,14 +9,17 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 internal sealed class PenToolSetup : Form {
-    readonly TextBox endpoint = new TextBox(), model = new TextBox(), secret = new TextBox(), prompt = new TextBox();
+    readonly TextBox endpoint = new TextBox(), secret = new TextBox(), prompt = new TextBox();
     readonly Label status = new Label();
     readonly Button send = new Button(), export = new Button();
+    readonly ComboBox model = new ComboBox();
     readonly ComboBox profile = new ComboBox();
     sealed class Provider {
-        public readonly string Id, Label, Url, Model;
-        public Provider(string id, string label, string url, string model) {
-            Id = id; Label = label; Url = url; Model = model;
+        public readonly string Id, Label, Url;
+        public readonly string[] Models;
+        public string Model { get { return Models[0]; } }
+        public Provider(string id, string label, string url, params string[] models) {
+            Id = id; Label = label; Url = url; Models = models;
         }
         public override string ToString() { return Label; }
     }
@@ -85,7 +88,7 @@ internal sealed class PenToolSetup : Form {
         l.SetBounds(x,y,width,28);
         Controls.Add(l);
     }
-    void Field(TextBox field, string title, int y) {
+    void Field(Control field, string title, int y) {
         Caption(title,24,y+4,108);
         field.SetBounds(136,y,490,30);
         Controls.Add(field);
@@ -103,12 +106,12 @@ internal sealed class PenToolSetup : Form {
         profile.DropDownStyle = ComboBoxStyle.DropDownList;
         profile.SetBounds(136,16,490,30);
         profile.Items.AddRange(new object[] {
-            new Provider("deepseek", "DeepSeek 官方", "https://api.deepseek.com/", "deepseek-flash"),
-            new Provider("openai", "OpenAI 官方", "https://api.openai.com/v1/", "gpt-4.1-mini"),
-            new Provider("anthropic", "Anthropic · Claude", "https://api.anthropic.com/v1/", "claude-sonnet-4-6"),
-            new Provider("glm", "智谱 GLM · 国内通用 API", "https://open.bigmodel.cn/api/paas/v4/", "glm-5.3-flash"),
-            new Provider("kimi", "月之暗面 Kimi · 国内", "https://api.moonshot.cn/v1/", "kimi-k2.5"),
-            new Provider("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-helium"),
+            new Provider("deepseek", "DeepSeek 官方", "https://api.deepseek.com/", "deepseek-flash", "deepseek-v4-pro"),
+            new Provider("openai", "OpenAI 官方", "https://api.openai.com/v1/", "gpt-6-luna", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra"),
+            new Provider("anthropic", "Anthropic · Claude", "https://api.anthropic.com/v1/", "claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5", "claude-fable-5-2"),
+            new Provider("glm", "智谱 GLM · 国内通用 API", "https://open.bigmodel.cn/api/paas/v4/", "glm-5.4", "glm-5.3-flash"),
+            new Provider("kimi", "月之暗面 Kimi · 国内", "https://api.moonshot.cn/v1/", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"),
+            new Provider("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-helium", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon"),
             new Provider("grok", "xAI · Grok", "https://api.x.ai/v1/", "grok-4.7"),
             new Provider("siliconflow", "硅基流动 SiliconFlow 特供 · 仅 DeepSeek-V3.2", "https://api.siliconflow.cn/v1/", "deepseek-ai/DeepSeek-V3.2"),
             new Provider("default", "自定义 · OpenAI 兼容", "", ""),
@@ -117,8 +120,11 @@ internal sealed class PenToolSetup : Form {
             secret.Clear();
             endpoint.ReadOnly = Selected.Id != "default";
             endpoint.Text = Selected.Url;
-            model.ReadOnly = Selected.Id == "siliconflow";
-            model.Text = Selected.Model;
+            model.Items.Clear();
+            model.DropDownStyle = Selected.Id == "siliconflow" ? ComboBoxStyle.DropDownList : ComboBoxStyle.DropDown;
+            model.Items.AddRange(Selected.Models);
+            model.SelectedIndex = 0;
+            model.Enabled = Selected.Id != "siliconflow";
         };
         Controls.Add(profile);
         Caption("自定义模板可先留空模型，导入后在笔上获取列表。仅使用可信 HTTPS 地址。",24,53,600);

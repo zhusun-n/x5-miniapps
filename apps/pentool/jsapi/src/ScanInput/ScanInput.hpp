@@ -22,6 +22,8 @@
 #include "ScanInputCallback.hpp"
 #include <string>
 #include <thread>
+#include <atomic>
+#include <mutex>
 
 class ScanInput
 {
@@ -29,12 +31,13 @@ private:
     DATABASE database;
 
     std::unique_ptr<std::thread> scanListenThread;
-    std::string lastString;
+    std::mutex guard;
 
 public:
-    bool initialized = false;
+    std::atomic_bool initialized{false};
 
     ScanInput();
+    ~ScanInput() { deinitialize(); }
     void initialize(ScanInputCallback callback);
     void deinitialize();
 };

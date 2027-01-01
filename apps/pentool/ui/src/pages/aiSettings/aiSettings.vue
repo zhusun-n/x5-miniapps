@@ -81,12 +81,14 @@
             </div>
             <div v-if="tab === 3 && profile !== 'siliconflow'">
                 <div class="bar">
-                    <text class="tab active" @click="refresh(true)">刷新</text>
+                    <text v-if="profile !== 'default'" :class="'tab' + (!online ? ' active' : '')" @click="online = false">内置</text>
+                    <text v-if="availableModels.length" :class="'tab' + (online ? ' active' : '')" @click="online = true">在线</text>
+                    <text class="tab" @click="refresh(true)">刷新</text>
                     <text class="field" @click="searchModels">{{ search || '搜索模型' }}</text>
                     <text v-if="search" class="tab" @click="search = ''">清除</text>
                     <text class="field" @click="edit('modelName')">{{ params.modelName || '手动填写 ID' }}</text>
                 </div>
-                <text class="hint">{{ filteredModels.length ? '点选模型后保存启用 · ' + filteredModels.length + ' 项' : busy ? '获取中…' : '暂无匹配，可手动填写模型 ID。请先保存模板并配置密钥。' }}</text>
+                <text class="hint">{{ busy ? '正在刷新…' : modelNotice || (online ? '在线列表' : profile === 'default' ? '请先保存密钥后刷新，或手填 ID' : '内置候选 · 以账号权限为准') }} · {{ filteredModels.length }} 项 · 点选后保存启用</text>
                 <scroller class="models" scroll-direction="vertical" :show-scrollbar="true">
                     <text v-for="model in filteredModels" :key="model"
                         :class="'tab' + (params.modelName === model ? ' active' : '')" @click="params.modelName = model">{{ model }}</text>

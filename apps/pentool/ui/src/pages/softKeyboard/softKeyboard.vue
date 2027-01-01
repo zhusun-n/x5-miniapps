@@ -18,20 +18,10 @@
 -->
 
 <template>
-    <div>
-        <div class="editor-content">
-            <text v-for="char in allChars" :key="char.id" :style="char.style" :class="{
-                'cursor-overwrite': char.isCursor && editor && !editor.insertMode,
-                'selected': char.isSelected
-            }" class="editor-char">{{ char.text || ' ' }}</text>
-        </div>
-        <text class="pinyin-display" :style="{ width: candidates.length ? '176px' : '792px' }">{{ inputHint }}</text>
-        <text v-for="candidate in candidateItems" :key="candidate.index"
-            :class="{ 'candidate-selected': candidate.index === selectedCandidateIndex }"
-            class="candidate-item" :style="candidate.style"
-            @click="selectCandidate(candidate.index)">{{ candidate.display }}</text>
-        <text v-for="key in keyboardKeys" :key="key.id" :style="key.style" class="key" @click="clicked(key.value)">{{
-            key.displayText }}</text>
+    <div class="keyboard">
+        <text class="preview">{{ preview }}</text>
+        <text v-for="key in keys" :key="key.slot" :style="key.style" class="key"
+            @click="tapSlot(key.slot)">{{ key.label }}</text>
     </div>
 </template>
 
