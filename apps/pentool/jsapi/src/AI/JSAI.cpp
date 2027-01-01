@@ -28,7 +28,7 @@ void JSAI::initialize(JQFunctionInfo &info)
     {
         ASSERT(info.Length() == 0);
         std::lock_guard<std::mutex> lock(aiObjectMutex);
-        AIObject = std::make_unique<AI>();
+        AIObject = std::make_shared<AI>();
         info.GetReturnValue().Set(true);
     }
     catch (const std::exception &e)
@@ -40,7 +40,7 @@ void JSAI::getCurrentPath(JQFunctionInfo &info)
 {
     try
     {
-        AI *ai = getAIObject();
+        auto ai = getAIObject();
         ASSERT(ai != nullptr);
         ASSERT(info.Length() == 0);
         std::vector<ConversationNode> path = ai->getCurrentPath();
@@ -71,7 +71,7 @@ void JSAI::getChildNodes(JQFunctionInfo &info)
 {
     try
     {
-        AI *ai = getAIObject();
+        auto ai = getAIObject();
         ASSERT(ai != nullptr);
         ASSERT(info.Length() == 1);
         JSContext *ctx = info.GetContext();
@@ -92,7 +92,7 @@ void JSAI::switchToNode(JQFunctionInfo &info)
 {
     try
     {
-        AI *ai = getAIObject();
+        auto ai = getAIObject();
         ASSERT(ai != nullptr);
         ASSERT(info.Length() == 1);
         JSContext *ctx = info.GetContext();
@@ -109,9 +109,9 @@ void JSAI::getCurrentNodeId(JQFunctionInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 0);
-        info.GetReturnValue().Set(AIObject->getCurrentNodeId());
+        info.GetReturnValue().Set(getAIObject()->getCurrentNodeId());
     }
     catch (const std::exception &e)
     {
@@ -122,9 +122,9 @@ void JSAI::getRootNodeId(JQFunctionInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 0);
-        info.GetReturnValue().Set(AIObject->getRootNodeId());
+        info.GetReturnValue().Set(getAIObject()->getRootNodeId());
     }
     catch (const std::exception &e)
     {
@@ -136,7 +136,7 @@ void JSAI::getCurrentConversationId(JQFunctionInfo &info)
 {
     try
     {
-        info.GetReturnValue().Set(AIObject->getConversationId());
+        info.GetReturnValue().Set(getAIObject()->getConversationId());
     }
     catch (const std::exception &e)
     {
@@ -148,11 +148,11 @@ void JSAI::addUserMessage(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 1);
         ASSERT(info[0].is_string());
         std::string userMessage = info[0].string_value();
-        AIObject->addNode(ConversationNode::ROLE_USER, userMessage);
+        getAIObject()->addNode(ConversationNode::ROLE_USER, userMessage);
         info.post(true);
     }
     catch (const std::exception &e)
@@ -164,13 +164,13 @@ void JSAI::generateResponse(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 0);
         AIStreamCallback callback = [this](const std::string &messageDelta)
         {
             publish("ai_stream", messageDelta);
         };
-        info.post(AIObject->generateResponse(callback));
+        info.post(getAIObject()->generateResponse(callback));
     }
     catch (const std::exception &e)
     {
@@ -181,7 +181,7 @@ void JSAI::stopGeneration(JQFunctionInfo &info)
 {
     try
     {
-        AI *ai = getAIObject();
+        auto ai = getAIObject();
         ASSERT(ai != nullptr);
         ASSERT(info.Length() == 0);
         ai->stopGeneration();
@@ -196,10 +196,10 @@ void JSAI::getModels(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 0);
         Bson::array modelsArray;
-        for (const auto &model : AIObject->getModels())
+        for (const auto &model : getAIObject()->getModels())
             modelsArray.push_back(model);
         info.post(modelsArray);
     }
@@ -212,9 +212,9 @@ void JSAI::getUserBalance(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 0);
-        info.post(AIObject->getUserBalance());
+        info.post(getAIObject()->getUserBalance());
     }
     catch (const std::exception &e)
     {
@@ -226,10 +226,10 @@ void JSAI::getConversationList(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 0);
         Bson::array conversationsArray;
-        auto response = AIObject->getConversationList();
+        auto response = getAIObject()->getConversationList();
         for (const auto &conv : response)
         {
             conversationsArray.push_back(Bson::object{
@@ -250,13 +250,13 @@ void JSAI::createConversation(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() <= 1);
         std::string title = "新对话";
         if (info.Length() == 1 && !info[0].string_value().empty())
             title = info[0].string_value();
         ASSERT(!title.empty());
-        AIObject->createConversation(title);
+        getAIObject()->createConversation(title);
         info.post(true);
     }
     catch (const std::exception &e)
@@ -269,11 +269,11 @@ void JSAI::loadConversation(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 1);
         ASSERT(info[0].is_string());
         std::string conversationId = info[0].string_value();
-        AIObject->loadConversation(conversationId);
+        getAIObject()->loadConversation(conversationId);
         info.post(true);
     }
     catch (const std::exception &e)
@@ -286,11 +286,11 @@ void JSAI::deleteConversation(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 1);
         ASSERT(info[0].is_string());
         std::string conversationId = info[0].string_value();
-        AIObject->deleteConversation(conversationId);
+        getAIObject()->deleteConversation(conversationId);
         info.post(true);
     }
     catch (const std::exception &e)
@@ -303,13 +303,13 @@ void JSAI::updateConversationTitle(JQAsyncInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
+        ASSERT(getAIObject() != nullptr);
         ASSERT(info.Length() == 2);
         ASSERT(info[0].is_string());
         ASSERT(info[1].is_string());
         std::string conversationId = info[0].string_value();
         std::string title = info[1].string_value();
-        AIObject->updateConversationTitle(conversationId, title);
+        getAIObject()->updateConversationTitle(conversationId, title);
         info.post(true);
     }
     catch (const std::exception &e)
@@ -318,12 +318,28 @@ void JSAI::updateConversationTitle(JQAsyncInfo &info)
     }
 }
 
+void JSAI::previewConfig(JQFunctionInfo &info)
+{
+    try {
+        pendingImport = {};
+        ASSERT(info.Length() == 1);
+        const auto source = JQString(info.GetContext(), info[0]).getString();
+        if (source == "cancel") { info.GetReturnValue().Set(true); return; }
+        if (source != "computer" && source != "file") throw std::runtime_error("Invalid import");
+        info.GetReturnValue().Set(pendingImport.preview(source == "computer"));
+    } catch (...) {
+        pendingImport = {};
+        // A JSON parse exception can contain parts of the input.
+        info.GetReturnValue().ThrowInternalError("Cannot import AI config");
+    }
+}
+
 void JSAI::setSettings(JQFunctionInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
-        ASSERT(info.Length() == 7);
+        ASSERT(getAIObject() != nullptr);
+        ASSERT(info.Length() == 9);
         JSContext *ctx = info.GetContext();
         std::string apiKey = JQString(ctx, info[0]).getString();
         std::string baseUrl = JQString(ctx, info[1]).getString();
@@ -333,23 +349,38 @@ void JSAI::setSettings(JQFunctionInfo &info)
         double topP = JQNumber(ctx, info[5]).getDouble();
         std::string systemPrompt = JQString(ctx, info[6]).getString();
 
-        AIObject->setSettings(apiKey, baseUrl, modelName, maxTokens, temperature, topP, systemPrompt);
-        info.GetReturnValue().Set(true);
+        const auto mode = JQString(ctx, info[7]).getString();
+        const auto profile = JQString(ctx, info[8]).getString();
+        if (mode == "import") apiKey = pendingImport.keyFor(baseUrl, profile);
+        else if (mode == "clear") apiKey.clear();
+        else if (mode != "keep" && mode != "replace" && mode != "template") throw std::runtime_error("Invalid key mode");
+        getAIObject()->setSettings(apiKey, baseUrl, modelName, maxTokens, temperature, topP, systemPrompt, mode == "keep" || mode == "template", profile);
+        bool cleaned = (mode != "import" && mode != "template") || pendingImport.finish();
+        pendingImport = {};
+        info.GetReturnValue().Set(cleaned);
     }
     catch (const std::exception &e)
     {
         info.GetReturnValue().ThrowInternalError(e.what());
     }
 }
+void JSAI::sessionInfo(JQFunctionInfo &info) {
+    try {
+        ASSERT(getAIObject() != nullptr);
+        info.GetReturnValue().Set(getAIObject()->sessionInfo());
+    } catch (...) { info.GetReturnValue().ThrowInternalError("Session unavailable"); }
+}
 void JSAI::getSettings(JQFunctionInfo &info)
 {
     try
     {
-        ASSERT(AIObject != nullptr);
-        ASSERT(info.Length() == 0);
-        SettingsResponse settings = AIObject->getSettings();
+        ASSERT(getAIObject() != nullptr);
+        ASSERT(info.Length() <= 1);
+        SettingsResponse settings = getAIObject()->getSettings(info.Length() ? JQString(info.GetContext(), info[0]).getString() : "");
         info.GetReturnValue().Set(Bson::object{
-            {"apiKey", settings.apiKey},
+            {"profile", settings.profile},
+            {"hasApiKey", settings.hasApiKey},
+            {"keyUnavailable", settings.keyUnavailable},
             {"baseUrl", settings.baseUrl},
             {"modelName", settings.modelName},
             {"maxTokens", settings.maxTokens},
@@ -389,7 +420,9 @@ extern JSValue createAI(JQModuleEnv *env)
     tpl->SetProtoMethodPromise("deleteConversation", &JSAI::deleteConversation);
     tpl->SetProtoMethodPromise("updateConversationTitle", &JSAI::updateConversationTitle);
 
+    tpl->SetProtoMethod("previewConfig", &JSAI::previewConfig);
     tpl->SetProtoMethod("setSettings", &JSAI::setSettings);
+    tpl->SetProtoMethod("sessionInfo", &JSAI::sessionInfo);
     tpl->SetProtoMethod("getSettings", &JSAI::getSettings);
 
     JSAI::InitTpl(tpl);

@@ -1,0 +1,5 @@
+{
+  "profile": "deepseek",
+  "baseUrl": "https://api.deepseek.com/",
+  "modelName": "deepseek-flash"
+}

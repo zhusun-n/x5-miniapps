@@ -25,14 +25,13 @@
                 'selected': char.isSelected
             }" class="editor-char">{{ char.text || ' ' }}</text>
         </div>
-        <text v-if="isChineseMode" class="pinyin-display">{{ currentPinyin }}</text>
-        <text v-for="candidate in candidateItems" :key="candidate.id" :class="{
-            'candidate-selected': candidate.selected,
-        }" class="candidate-item" :style="candidate.style">{{ candidate.display }}</text>
+        <text class="pinyin-display" :style="{ width: candidates.length ? '176px' : '792px' }">{{ inputHint }}</text>
+        <text v-for="candidate in candidateItems" :key="candidate.index"
+            :class="{ 'candidate-selected': candidate.index === selectedCandidateIndex }"
+            class="candidate-item" :style="candidate.style"
+            @click="selectCandidate(candidate.index)">{{ candidate.display }}</text>
         <text v-for="key in keyboardKeys" :key="key.id" :style="key.style" class="key" @click="clicked(key.value)">{{
             key.displayText }}</text>
-        <text v-if="keyPopup.visible" :style="keyPopup.style" class="key-popup">{{ keyPopup.displayText }}</text>
-        <Loading />
     </div>
 </template>
 
@@ -41,12 +40,6 @@
 </style>
 
 <script>
-import Loading from '../../components/Loading.vue';
 import softKeyboard from './softKeyboard';
-export default {
-    ...softKeyboard,
-    components: {
-        Loading
-    }
-}
+export default softKeyboard;
 </script>

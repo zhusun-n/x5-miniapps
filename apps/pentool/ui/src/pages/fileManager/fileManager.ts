@@ -20,7 +20,7 @@ import { Shell } from 'langningchen';
 import { showError, showSuccess, showWarning, showInfo } from '../../components/ToastMessage';
 import { hideLoading, showLoading } from '../../components/Loading';
 import { openSoftKeyboard } from '../../utils/softKeyboardUtils';
-import { formatTime } from '../../utils/timeUtils';
+import { deleteCommand, isHighRiskDirectory, quotePath, validTarget } from './deletion';
 
 export type FileManagerOptions = {
   path?: string;
@@ -32,7 +32,7 @@ export interface FileItem {
   type: 'file' | 'directory' | 'link' | 'unknown';
   size: number;
   sizeFormatted: string;
-  modifiedTime: number;
+  inode: string;
   modifiedTimeFormatted: string;
   permissions: string;
   isHidden: boolean;
@@ -57,11 +57,10 @@ export default defineComponent({
       contextMenuX: 0,
       contextMenuY: 0,
       selectedFile: null as FileItem | null,
-      showConfirmModal: false,
-      confirmTitle: '',
-      confirmMessage: '',
-      confirmCallback: null as (() => void) | null,
-      
+      pendingDelete: null as FileItem | null,
+      secondStep: false,
+      deleting: false,
+
       // 搜索状态
       searchKeyword: '',
       showHiddenFiles: false,
@@ -97,6 +96,10 @@ export default defineComponent({
   },
 
   computed: {
+    highRisk(): boolean {
+      return !!this.pendingDelete && isHighRiskDirectory(this.pendingDelete);
+    },
+
     filteredFiles(): FileItem[] {
       let files = [...this.fileList];
       
@@ -184,42 +187,16 @@ export default defineComponent({
         this.currentPath = path;
         console.log('标准化路径:', path);
         
-        // 方法1: 使用更简单的ls命令来获取文件和目录列表
-        const listCmd = `cd "${path}" && ls -la --time-style=+%s 2>/dev/null || ls -la 2>/dev/null`;
-        console.log('执行命令:', listCmd);
-        
-        let result = '';
-        try {
-          result = await Shell.exec(listCmd);
-          console.log('ls命令原始输出:', result);
-        } catch (error: any) {
-          console.error('ls命令执行失败:', error);
-          // 尝试另一种方法
-          result = await Shell.exec(`cd "${path}" && ls -la`);
-        }
-        
-        if (!result || result.trim() === '') {
-          console.warn('目录为空或命令无输出');
-          this.fileList = [];
-          return;
-        }
-        
-        // 解析结果
-        const lines = result.trim().split('\n');
-        console.log('解析行数:', lines.length);
-        
-        // 跳过第一行（总计数行）
-        const fileLines = lines.slice(1);
+        // X5 BusyBox provides inode and full timestamps, but has no stat command.
+        const result = await Shell.exec(`cd ${quotePath(path)} && ls -lAni --full-time --color=never && echo LIST_OK`);
+        if (this.currentPath !== path) return;
+        const lines = result.trimEnd().split('\n');
+        if (lines.pop() !== 'LIST_OK') throw new Error('无法读取目录');
         const files: FileItem[] = [];
-        
-        for (const line of fileLines) {
+        for (const line of lines) {
           const file = this.parseFileLineSimple(line);
-          if (file) {
-            files.push(file);
-            console.log('解析文件:', file.name, '类型:', file.type, '完整路径:', file.fullPath);
-          }
+          if (file) files.push(file);
         }
-        
         this.fileList = files;
         console.log('最终文件列表:', this.fileList.length, '个项目');
         
@@ -244,27 +221,13 @@ export default defineComponent({
     
     // 简化的文件行解析方法
     parseFileLineSimple(line: string): FileItem | null {
-      if (!line.trim()) return null;
-      
-      // 跳过.和..
-      if (line.includes(' . ') || line.includes(' .. ')) {
-        return null;
-      }
-      
-      // 尝试解析ls输出格式
-      // 格式示例: 
-      // drwxr-xr-x  2 root root 4096 1700000000 directory_name
-      // -rw-r--r--  1 root root  123 1700000000 file.txt
-      
-      const parts = line.trim().split(/\s+/);
-      if (parts.length < 6) return null;
-      
-      const permissions = parts[0];
-      const name = parts[parts.length - 1]; // 最后一个部分应该是文件名
-      
-      // 跳过.和..文件
-      if (name === '.' || name === '..') return null;
-      
+      // Consume exactly one separator after the time zone to retain spaces in names.
+      const match = line.match(/^\s*(\d+)\s+(\S+)\s+\d+\s+\d+\s+\d+\s+(\d+)\s+(\d{4}-\d\d-\d\d)\s+\S+\s+[+-]\d{4} (.+)$/);
+      if (!match) return null;
+      const [, inode, permissions, bytes, modifiedTimeFormatted, rawName] = match;
+      const name = permissions.startsWith('l') ? rawName.split(' -> ')[0] : rawName;
+      if (!name || name === '.' || name === '..' || name.includes('/')) return null;
+
       // 判断文件类型
       const typeChar = permissions.charAt(0);
       let type: 'file' | 'directory' | 'link' | 'unknown' = 'unknown';
@@ -290,33 +253,9 @@ export default defineComponent({
         icon = 'lin';
       }
       
-      // 尝试获取大小
-      let size = 0;
-      let sizeFormatted = '';
-      
-      if (type === 'directory') {
-        sizeFormatted = '<DIR>';
-      } else {
-        // 尝试从行中查找大小字段（通常是第4或第5个字段）
-        for (let i = 1; i < parts.length - 1; i++) {
-          const num = parseInt(parts[i], 10);
-          if (!isNaN(num) && num > 0 && num < 1000000000) { // 合理的文件大小范围
-            size = num;
-            break;
-          }
-        }
-        
-        if (size < 1024) {
-          sizeFormatted = `${size} B`;
-        } else if (size < 1024 * 1024) {
-          sizeFormatted = `${(size / 1024).toFixed(1)} KB`;
-        } else if (size < 1024 * 1024 * 1024) {
-          sizeFormatted = `${(size / (1024 * 1024)).toFixed(1)} MB`;
-        } else {
-          sizeFormatted = `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-        }
-      }
-      
+      const size = Number(bytes);
+      const sizeFormatted = type === 'directory' ? '<DIR>' : this.formatSize(size);
+
       // 判断是否为隐藏文件
       const isHidden = name.startsWith('.');
       
@@ -331,110 +270,19 @@ export default defineComponent({
         fullPath = `${this.currentPath}/${name}`;
       }
       
-      // 获取修改时间（简化处理）
-      const modifiedTime = Math.floor(Date.now() / 1000);
-      
       return {
         name,
         type,
         size,
         sizeFormatted,
-        modifiedTime,
-        modifiedTimeFormatted: formatTime(modifiedTime),
+        inode,
+        modifiedTimeFormatted,
         permissions,
         isHidden,
         fullPath,
         icon,
         isExecutable,
       };
-    },
-    
-    // 备用方法：使用find命令获取文件列表
-    async loadDirectoryWithFind() {
-      try {
-        showLoading();
-        
-        // 使用find命令获取文件和目录列表
-        const findCmd = `cd "${this.currentPath}" && find . -maxdepth 1 -type f -o -type d | sort`;
-        const result = await Shell.exec(findCmd);
-        
-        const lines = result.trim().split('\n').filter(line => line && line !== '.');
-        const files: FileItem[] = [];
-        
-        for (const line of lines) {
-          const name = line.replace('./', '');
-          if (name === '' || name === '.') continue;
-          
-          // 使用stat命令获取文件信息
-          const statCmd = `stat -c "%n,%s,%Y,%F" "${this.currentPath}/${name}" 2>/dev/null || echo "${name},0,0,unknown"`;
-          const statResult = await Shell.exec(statCmd);
-          const statParts = statResult.trim().split(',');
-          
-          if (statParts.length >= 4) {
-            const [fileName, sizeStr, timeStr, typeStr] = statParts;
-            const size = parseInt(sizeStr, 10) || 0;
-            const modifiedTime = parseInt(timeStr, 10) || Math.floor(Date.now() / 1000);
-            const isDirectory = typeStr.includes('directory');
-            
-            let type: 'file' | 'directory' | 'link' | 'unknown' = 'unknown';
-            let icon = '?';
-            
-            if (isDirectory) {
-              type = 'directory';
-              icon = '📁';
-            } else {
-              type = 'file';
-              if (name.match(/\.(txt|json|js|ts|vue|less|css|md|xml|html|htm|sh|bash)$/i)) {
-                icon = '文';
-              } else if (name.match(/\.(png|jpg|jpeg|gif|bmp|svg)$/i)) {
-                icon = '图';
-              } else if (name.match(/\.(amr|apk|bin|so|exe)$/i)) {
-                icon = '执';
-              } else {
-                icon = '文';
-              }
-            }
-            
-            // 格式化大小
-            let sizeFormatted = '';
-            if (type === 'directory') {
-              sizeFormatted = '<DIR>';
-            } else if (size < 1024) {
-              sizeFormatted = `${size} B`;
-            } else if (size < 1024 * 1024) {
-              sizeFormatted = `${(size / 1024).toFixed(1)} KB`;
-            } else if (size < 1024 * 1024 * 1024) {
-              sizeFormatted = `${(size / (1024 * 1024)).toFixed(1)} MB`;
-            } else {
-              sizeFormatted = `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-            }
-            
-            files.push({
-              name: fileName,
-              type,
-              size,
-              sizeFormatted,
-              modifiedTime,
-              modifiedTimeFormatted: formatTime(modifiedTime),
-              permissions: '-rw-r--r--',
-              isHidden: fileName.startsWith('.'),
-              fullPath: this.currentPath === '/' ? `/${fileName}` : `${this.currentPath}/${fileName}`,
-              icon,
-              isExecutable: false,
-            });
-          }
-        }
-        
-        this.fileList = files;
-        this.updateStats();
-        
-      } catch (error: any) {
-        console.error('使用find命令加载目录失败:', error);
-        showError(`加载目录失败: ${error.message}`);
-        this.fileList = [];
-      } finally {
-        hideLoading();
-      }
     },
     
     // 更新统计信息
@@ -453,7 +301,9 @@ export default defineComponent({
     async openItem(item: FileItem) {
       console.log('打开项目:', item.name, '类型:', item.type, '路径:', item.fullPath);
       
+      if (this.pendingDelete || this.deleting || this.isLoading) return;
       if (item.type === 'directory') {
+        this.searchKeyword = '';
         // 进入目录
         this.currentPath = item.fullPath;
         console.log('切换到目录:', this.currentPath);
@@ -470,7 +320,7 @@ export default defineComponent({
       
       // 检查文件是否存在
       try {
-        const checkCmd = `test -f "${file.fullPath}" && echo "exists" || echo "not exists"`;
+        const checkCmd = `test -f ${quotePath(file.fullPath)} && echo "exists" || echo "not exists"`;
         const existsResult = await Shell.exec(checkCmd);
         
         if (existsResult.trim() === 'not exists') {
@@ -507,6 +357,7 @@ export default defineComponent({
         return;
       }
       
+      this.searchKeyword = '';
       const oldPath = this.currentPath;
       this.currentPath = this.parentPath;
       console.log('从', oldPath, '切换到', this.currentPath);
@@ -541,7 +392,7 @@ export default defineComponent({
             console.log('创建文件:', fullPath);
             
             // 创建空文件
-            await Shell.exec(`touch "${fullPath}"`);
+            await Shell.exec(`touch ${quotePath(fullPath)}`);
             
             showSuccess(`文件创建成功: ${fileName}`);
             await this.loadDirectory();
@@ -581,7 +432,7 @@ export default defineComponent({
             console.log('创建目录:', fullPath);
             
             // 创建目录
-            await Shell.exec(`mkdir -p "${fullPath}"`);
+            await Shell.exec(`mkdir -p ${quotePath(fullPath)}`);
             
             showSuccess(`目录创建成功: ${dirName}`);
             await this.loadDirectory();
@@ -602,32 +453,43 @@ export default defineComponent({
     },
     
     // 删除文件/目录
-    async deleteItem(item: FileItem) {
-      this.showConfirmModal = true;
-      this.confirmTitle = '确认删除';
-      this.confirmMessage = `确定要删除 ${item.name} 吗？此操作不可恢复！`;
-      this.confirmCallback = async () => {
-        try {
-          showLoading();
-          
-          console.log('删除:', item.fullPath);
-          
-          // 使用 rm -rf 删除文件和目录
-          await Shell.exec(`rm -rf "${item.fullPath}"`);
-          
-          showSuccess(`删除成功: ${item.name}`);
-          await this.loadDirectory();
-          
-        } catch (error: any) {
-          console.error('删除失败:', error);
-          showError(`删除失败: ${error.message}`);
-        } finally {
-          hideLoading();
-          this.showConfirmModal = false;
-        }
-      };
+    deleteItem(item: FileItem) {
+      if (this.pendingDelete || this.deleting || this.isLoading) return;
+      if (!validTarget(this.currentPath, item)) {
+        showWarning('无法安全识别目标，请刷新目录后重试');
+        return;
+      }
+      this.secondStep = false;
+      this.pendingDelete = { ...item };
     },
-    
+
+    cancelConfirmAction() {
+      this.pendingDelete = null;
+      this.secondStep = false;
+    },
+
+    async executeConfirmAction(finalStep: boolean) {
+      const target = this.pendingDelete;
+      if (!target || this.deleting || finalStep !== this.secondStep) return;
+      if (this.highRisk && !this.secondStep) {
+        this.secondStep = true;
+        return;
+      }
+      this.deleting = true;
+      this.cancelConfirmAction();
+      try {
+        const command = deleteCommand(this.currentPath, target);
+        const result = await Shell.exec(command);
+        if (result.trim() !== 'DELETE_OK') throw new Error('目标已变化或没有权限');
+        showSuccess('已删除 ' + target.name);
+      } catch (error: any) {
+        showError('删除失败：' + error.message);
+      } finally {
+        await this.loadDirectory();
+        this.deleting = false;
+      }
+    },
+
     // 重命名文件/目录
     async renameItem(item: FileItem) {
       openSoftKeyboard(
@@ -650,7 +512,7 @@ export default defineComponent({
             console.log('重命名:', item.fullPath, '->', newPath);
             
             // 重命名
-            await Shell.exec(`mv "${item.fullPath}" "${newPath}"`);
+            await Shell.exec(`mv ${quotePath(item.fullPath)} ${quotePath(newPath)}`);
             
             showSuccess(`重命名成功: ${item.name} -> ${newName}`);
             await this.loadDirectory();
@@ -678,22 +540,15 @@ export default defineComponent({
     },
     
     // 显示上下文菜单
-    showContextMenu(event: any, item: FileItem) {
+    openContextMenu(event: any, item: FileItem) {
+      if (this.pendingDelete || this.deleting) return;
       this.selectedFile = item;
-      this.contextMenuX = event.x || 100;
-      this.contextMenuY = event.y || 100;
+      this.contextMenuX = Math.min(640, event.x || 100);
+      this.contextMenuY = Math.min(80, event.y || 80);
       this.showContextMenu = true;
       
-      // 点击其他地方关闭菜单
-      setTimeout(() => {
-        const handler = () => {
-          this.showContextMenu = false;
-          document.removeEventListener('click', handler);
-        };
-        document.addEventListener('click', handler);
-      }, 100);
     },
-    
+
     // 执行上下文菜单操作
     async executeContextMenu(action: string) {
       if (!this.selectedFile) return;
@@ -803,9 +658,9 @@ export default defineComponent({
     
     // 处理返回键
     handleBackPress() {
-      if (this.showContextMenu || this.showConfirmModal) {
+      if (this.showContextMenu || this.pendingDelete) {
         this.showContextMenu = false;
-        this.showConfirmModal = false;
+        this.cancelConfirmAction();
         return;
       }
       
@@ -819,36 +674,5 @@ export default defineComponent({
       this.$page.finish();
     },
     
-    // 确认对话框相关
-    executeConfirmAction() {
-      if (this.confirmCallback) {
-        this.confirmCallback();
-      }
-      this.showConfirmModal = false;
-      this.confirmCallback = null;
-    },
-    
-    cancelConfirmAction() {
-      this.showConfirmModal = false;
-      this.confirmCallback = null;
-    },
-    
-    // 测试目录功能
-    async testDirectoryFunctions() {
-      console.log('测试目录功能...');
-      console.log('当前路径:', this.currentPath);
-      console.log('可以返回:', this.canGoBack);
-      console.log('父路径:', this.parentPath);
-      console.log('文件列表长度:', this.fileList.length);
-      
-      // 测试命令执行
-      try {
-        const testCmd = `cd "${this.currentPath}" && pwd && ls -la`;
-        const result = await Shell.exec(testCmd);
-        console.log('测试命令输出:', result);
-      } catch (error) {
-        console.error('测试命令失败:', error);
-      }
-    },
   },
 });

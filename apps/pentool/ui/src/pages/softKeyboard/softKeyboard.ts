@@ -20,14 +20,14 @@ import Editor from '../../editor/editor';
 import { defineComponent } from 'vue';
 import { Candidate, Pinyin } from '../../@types/langningchen';
 import { getCharWidth, getPositionWidth } from '../../utils/charUtils';
-import { hideLoading, showLoading } from '../../components/Loading';
-
 export type SoftKeyboardOption = {
     data: string;
 };
 
-const maxColumns = 70;
-const maxLines = 10;
+// X5 Pro: 32px preview, 32px composition strip and five rows of keys.
+const maxColumns = 99;
+const maxLines = 2;
+const candidateWidth = (word: string) => Math.min(616, word.length * 18 + 36);
 
 const softKeyboard = defineComponent({
     data() {
@@ -37,15 +37,12 @@ const softKeyboard = defineComponent({
             isChineseMode: false,
             currentPinyin: '',
             candidates: [] as Candidate[],
-            visibleCandidates: [] as Candidate[],
+            imeReady: false,
+            initializing: false,
+            imeError: false,
+            closed: false,
             candidatePageIndex: 0,
             selectedCandidateIndex: 0,
-            keyPopup: {
-                visible: false,
-                displayText: '',
-                style: {} as Record<string, any>
-            },
-            popupTimer: null as ReturnType<typeof setTimeout> | null,
             pinyinHistory: [] as Pinyin,
             hanZiHistory: '' as string,
         };
@@ -54,9 +51,10 @@ const softKeyboard = defineComponent({
         this.editor = new Editor(maxColumns, maxLines);
         this.editor.handleInput(this.$page.loadOptions.data);
         this.$page.$npage.setSupportBack(false);
-        this.$page.$npage.on("backpressed", () => { this.close(); });
+        this.$page.$npage.on("backpressed", this.close);
     },
-    unmount() {
+    beforeDestroy() {
+        this.$page.$npage.off("backpressed", this.close);
         ScanInput.deinitialize();
     },
     computed: {
@@ -183,8 +181,8 @@ const softKeyboard = defineComponent({
         },
 
         keyboardKeys(this: any) {
-            const keyHeight = 34;
-            const standardKeyWidth = 31;
+            const keyHeight = 38;
+            const standardKeyWidth = 44;
             const fontSize = 20;
 
             const keyboardLayout = [
@@ -202,7 +200,7 @@ const softKeyboard = defineComponent({
                     { value: '0', displayText: '0' },
                     { value: '-', displayText: '-' },
                     { value: '=', displayText: '=' },
-                    { value: 'Backspace', displayText: 'back', width: 2 },
+                    { value: 'Backspace', displayText: '退格', width: 2 },
                     { value: 'Insert', displayText: 'ins' },
                     { value: 'Home', displayText: 'hm' },
                     { value: 'PageUp', displayText: 'pu' },
@@ -239,7 +237,9 @@ const softKeyboard = defineComponent({
                     { value: 'l', displayText: 'L' },
                     { value: ';', displayText: ';' },
                     { value: "'", displayText: "'" },
-                    { value: 'Enter', displayText: 'Enter', width: 2 },
+                    { value: 'Enter', displayText: this.currentPinyin ? '拼音' : '换行', width: 2 },
+                    { value: 'Cancel', displayText: '取消', width: 1.5 },
+                    { value: 'Close', displayText: '完成', width: 1.5 },
                 ],
                 [
                     { value: 'Shift', displayText: 'Shift', width: 2.5 },
@@ -258,10 +258,9 @@ const softKeyboard = defineComponent({
                 ],
                 [
                     { value: 'Control', displayText: 'Ctrl', width: 1.5 },
-                    { value: 'Zh', displayText: this.isChineseMode ? '中' : 'En', width: 1.5 },
-                    { value: ' ', displayText: '', width: 8.5 },
-                    { value: 'Scan', displayText: 'Sc' },
-                    { value: 'Close', displayText: 'cl' },
+                    { value: 'Zh', displayText: this.isChineseMode ? '中文' : '英文', width: 2 },
+                    { value: ' ', displayText: this.candidates.length ? '选词' : '空格', width: 8 },
+                    { value: 'Scan', displayText: '扫描', width: 2 },
                     { value: 'Control', displayText: 'Ctrl', width: 1.5 },
                     { value: 'ArrowLeft', displayText: '←' },
                     { value: 'ArrowDown', displayText: '↓' },
@@ -273,8 +272,8 @@ const softKeyboard = defineComponent({
             let keyId = 0;
 
             keyboardLayout.forEach((row, rowIndex) => {
-                let currentX = 0;
-                const currentY = rowIndex * keyHeight;
+                let currentX = 4;
+                const currentY = 64 + rowIndex * keyHeight;
                 row.forEach((keyConfig) => {
                     const keyWidth = Math.round((keyConfig.width || 1) * standardKeyWidth);
                     const isActive = this.isKeyActive(keyConfig.value);
@@ -295,7 +294,9 @@ const softKeyboard = defineComponent({
                             top: `${currentY}px`,
                             width: `${keyWidth}px`,
                             height: `${keyHeight}px`,
-                            backgroundColor: isActive ? 'rgba(255, 255, 255, 0.3)' : 'rgba(255, 255, 255, 0.1)',
+                            backgroundColor: keyConfig.value === 'Close' ? '#007acc'
+                                : keyConfig.value === 'Cancel' ? '#414751'
+                                : isActive ? '#185d78' : '#222831',
                             lineHeight: `${keyHeight}px`,
                             fontSize: `${fontSize}px`,
                         },
@@ -306,52 +307,92 @@ const softKeyboard = defineComponent({
             return generatedKeys;
         },
 
-        candidateItems(this: any) {
-            const startIndex = this.candidatePageIndex * 9;
-            const endIndex = Math.min(startIndex + 9, this.candidates.length);
-            this.visibleCandidates = this.candidates.slice(startIndex, endIndex);
-            const elements = [];
-            let leftOffset = 0;
-            for (const index in this.visibleCandidates) {
-                const candidate = this.visibleCandidates[index];
-                elements.push({
-                    id: `candidate-${index}`,
-                    display: `${Number(index) + 1}. ${candidate.hanZi}`,
-                    style: {
-                        left: `${leftOffset}px`,
-                        width: `${candidate.hanZi.length * 16 + 16}px`,
-                    },
-                    selected: index == this.selectedCandidateIndex,
-                });
-                leftOffset += candidate.hanZi.length * 16 + 16 + 5;
+        candidatePages(): Candidate[][] {
+            const pages: Candidate[][] = [];
+            let page: Candidate[] = [];
+            let width = 0;
+            for (const candidate of this.candidates) {
+                const size = candidateWidth(candidate.hanZi);
+                if (page.length === 9 || width + size > 616) {
+                    pages.push(page);
+                    page = [];
+                    width = 0;
+                }
+                page.push(candidate);
+                width += size;
             }
-            return elements;
+            if (page.length) pages.push(page);
+            return pages;
+        },
+        visibleCandidates(): Candidate[] {
+            return this.candidatePages[this.candidatePageIndex] || [];
+        },
+        candidateItems() {
+            let left = 180;
+            return this.visibleCandidates.map((candidate, index) => {
+                const width = candidateWidth(candidate.hanZi);
+                const style = { left: left + 'px', width: width + 'px' };
+                left += width;
+                return { index, style, display: (index + 1) + '.' + candidate.hanZi };
+            });
+        },
+        inputHint(): string {
+            if (this.initializing) return '正在加载拼音词库…';
+            if (this.imeError) return '词库加载失败，点击英文键重试';
+            if (!this.currentPinyin) return this.isChineseMode ? '中文拼音   空格选词   − / = 翻页' : '英文输入   点击「英文」切换拼音';
+            const page = this.candidatePages.length > 1
+                ? ' ' + (this.candidatePageIndex + 1) + '/' + this.candidatePages.length : '';
+            return this.currentPinyin.slice(-13) + page;
         },
     },
 
     methods: {
         close() {
-            $falcon.trigger<string>('softKeyboard', this.editor?.textBuffer.data.join('\n') || '');
-            this.$page.finish();
+            this.finishInput(true);
+        },
+        finishInput(commit: boolean) {
+            if (this.closed || !this.editor) return;
+            this.closed = true;
+            if (commit) this.commitPinyin();
+            try {
+                $falcon.trigger('softKeyboard', commit
+                    ? { value: this.editor.textBuffer.data.join('\n') }
+                    : { cancelled: true });
+            } finally {
+                this.$page.finish();
+            }
+        },
+        commitPinyin() {
+            if (!this.currentPinyin) return;
+            this.editor!.handleInput(this.currentPinyin);
+            this.updatePinyin('');
+        },
+        async toggleLanguage() {
+            if (!this.imeReady) {
+                this.initializing = true;
+                this.imeError = false;
+                try {
+                    await IME.initialize();
+                    this.imeReady = true;
+                } catch {
+                    this.imeError = true;
+                    return;
+                } finally {
+                    this.initializing = false;
+                }
+            }
+            if (this.closed) return;
+            this.commitPinyin();
+            this.isChineseMode = !this.isChineseMode;
         },
         clicked(key: string) {
-            if (key === 'Close') { this.close(); }
-            if (this.editor) {
-                if (key === 'Zh') {
-                    showLoading();
-                    IME.initialize().then(() => {
-                        hideLoading();
-                        this.isChineseMode = !this.isChineseMode;
-                        this.updatePinyin('');
-                    });
-                } else if (this.isChineseMode) {
-                    this.handleChineseInput(key);
-                } else {
-                    this.editor.pressKey(key);
-                }
-                this.showKeyPopup(key);
-                this.$forceUpdate();
-            }
+            if (this.closed || !this.editor) return;
+            if (key === 'Close' || key === 'Cancel') return this.finishInput(key === 'Close');
+            if (this.initializing) return;
+            if (key === 'Zh') return this.toggleLanguage();
+            if (this.isChineseMode) this.handleChineseInput(key);
+            else this.editor.pressKey(key);
+            this.$forceUpdate();
         },
         handlePunctuationInput(key: string) {
             const fullWidthPunctuationMap = new Map<string, string>([
@@ -377,27 +418,18 @@ const softKeyboard = defineComponent({
                 ['`', '·'],
             ]);
 
-            let convertedKey = key;
-            if (this.editor!.shiftPressed && fullWidthPunctuationMap.has(key)) {
-                const shiftedChar = this.editor!.getShiftedChar(key);
-                convertedKey = fullWidthPunctuationMap.get(shiftedChar) || fullWidthPunctuationMap.get(key) || key;
-            } else if (fullWidthPunctuationMap.has(key)) {
-                convertedKey = fullWidthPunctuationMap.get(key) || key;
-            }
-            if (convertedKey !== key) {
-                this.editor!.handleInput(convertedKey);
-            } else {
-                this.editor!.pressKey(convertedKey);
-            }
+            const symbol = this.editor!.shiftPressed ? this.editor!.getShiftedChar(key) : key;
+            const converted = fullWidthPunctuationMap.get(symbol);
+            if (converted) this.editor!.handleInput(converted);
+            else this.editor!.pressKey(key);
         },
         handleChineseInput(key: string) {
             if (!this.editor!.controlPressed && !this.editor!.shiftPressed && /^[a-zA-Z]$/.test(key)) {
                 this.updatePinyin(this.currentPinyin + key.toLowerCase());
             } else if (key === 'Backspace' && this.currentPinyin.length > 0) {
                 this.updatePinyin(this.currentPinyin.slice(0, -1));
-            } else if (key === 'Enter') {
-                this.editor!.handleInput(this.currentPinyin);
-                this.updatePinyin('');
+            } else if (key === 'Enter' && this.currentPinyin) {
+                this.commitPinyin();
             } else if (this.candidates.length > 0) {
                 if (/^[1-9]$/.test(key)) {
                     const index = parseInt(key) - 1;
@@ -406,16 +438,16 @@ const softKeyboard = defineComponent({
                     }
                 } else if (key === ' ') {
                     this.selectCandidate(this.selectedCandidateIndex);
-                } else if (key === '=') {
+                } else if (key === '=' || key === 'PageDown') {
                     this.nextCandidatePage();
-                } else if (key === '-') {
+                } else if (key === '-' || key === 'PageUp') {
                     this.prevCandidatePage();
                 } else if (key === 'ArrowLeft') {
                     if (this.selectedCandidateIndex > 0) {
                         this.selectedCandidateIndex--;
-                    } else {
+                    } else if (this.candidatePageIndex > 0) {
                         this.prevCandidatePage();
-                        this.selectedCandidateIndex = Math.min(9, this.visibleCandidates.length) - 1;
+                        this.selectedCandidateIndex = this.visibleCandidates.length - 1;
                     }
                 } else if (key === 'ArrowRight') {
                     if (this.selectedCandidateIndex < this.visibleCandidates.length - 1) {
@@ -424,21 +456,30 @@ const softKeyboard = defineComponent({
                         this.nextCandidatePage();
                     }
                 } else {
+                    if (key.length === 1) {
+                        this.selectCandidate(this.selectedCandidateIndex);
+                        this.commitPinyin();
+                    }
                     this.handlePunctuationInput(key);
                 }
             } else {
+                if (key.length === 1) this.commitPinyin();
                 this.handlePunctuationInput(key);
             }
         },
 
         updatePinyin(newPinyin: string) {
             this.currentPinyin = newPinyin;
-            this.candidates = IME.getCandidates(this.currentPinyin);
+            if (!newPinyin) {
+                this.pinyinHistory = [];
+                this.hanZiHistory = '';
+            }
+            this.candidates = newPinyin ? IME.getCandidates(newPinyin) : [];
             this.candidatePageIndex = 0;
             this.selectedCandidateIndex = 0;
         },
 
-        async selectCandidate(index: number) {
+        selectCandidate(index: number) {
             if (index >= 0 && index < this.visibleCandidates.length) {
                 const candidate = this.visibleCandidates[index];
                 this.editor!.handleInput(candidate.hanZi);
@@ -446,17 +487,15 @@ const softKeyboard = defineComponent({
                 this.pinyinHistory.push(...candidate.pinyin);
                 this.hanZiHistory += candidate.hanZi;
                 const newPinyin = this.currentPinyin.slice(candidate.pinyin.join('').length);
-                if (newPinyin.length === 0) {
+                if (!newPinyin && this.hanZiHistory !== candidate.hanZi) {
                     IME.updateWordFrequency(this.pinyinHistory, this.hanZiHistory);
-                    this.pinyinHistory = [];
-                    this.hanZiHistory = '';
                 }
                 this.updatePinyin(newPinyin);
             }
         },
 
         nextCandidatePage() {
-            if (this.candidatePageIndex < Math.ceil(this.candidates.length / 9) - 1) {
+            if (this.candidatePageIndex < this.candidatePages.length - 1) {
                 this.candidatePageIndex++;
                 this.selectedCandidateIndex = 0;
             }
@@ -467,42 +506,6 @@ const softKeyboard = defineComponent({
                 this.candidatePageIndex--;
                 this.selectedCandidateIndex = 0;
             }
-        },
-
-        showKeyPopup(keyValue: string) {
-            if (keyValue.trim().length !== 1) { return; }
-
-            const keyElement = this.keyboardKeys.find(k => k.value === keyValue);
-            if (!keyElement) return;
-
-            let displayText = keyElement.displayText;
-            if (this.editor && this.editor.shiftPressed) {
-                displayText = this.editor.getShiftedChar(keyValue);
-            }
-
-            const keyLeft = parseInt(keyElement.style.left);
-            const keyTop = parseInt(keyElement.style.top);
-            const keyWidth = parseInt(keyElement.style.width);
-            const popupWidth = 40;
-            const popupHeight = 40;
-            const popupTop = keyTop - popupHeight;
-            this.keyPopup = {
-                visible: true,
-                displayText: displayText,
-                style: {
-                    left: `${keyLeft + keyWidth / 2 - popupWidth / 2}px`,
-                    top: `${popupTop}px`,
-                    width: `${popupWidth}px`,
-                    height: `${popupHeight}px`,
-                    lineHeight: `${popupHeight}px`,
-                    fontSize: `${popupHeight * 0.8}px`,
-                }
-            };
-            if (this.popupTimer) { clearTimeout(this.popupTimer); }
-            this.popupTimer = setTimeout(() => {
-                this.keyPopup.visible = false;
-                this.popupTimer = null;
-            }, 1000);
         },
 
         isKeyActive(key: any) {
@@ -523,9 +526,6 @@ const softKeyboard = defineComponent({
             }
         }
     },
-    beforeDestroy() {
-        if (this.popupTimer) { clearTimeout(this.popupTimer); }
-    }
 });
 
 export default softKeyboard;

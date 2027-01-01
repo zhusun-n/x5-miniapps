@@ -39,6 +39,7 @@ public:
     DATABASE(const std::string &filePath);
     ~DATABASE();
 
+    void transaction(const std::function<void()> &action);
     TABLE table(const std::string &tableName);
     SELECT select(const std::string &tableName);
     INSERT insert(const std::string &tableName);

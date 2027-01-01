@@ -20,17 +20,25 @@
 <template>
     <div>
         <div class="container" style="display: flex; flex-direction: column;">
+            <div class="meter">
+                <text class="session" @click="openHistory">{{ (report.title || '新对话').slice(0,10) }}</text>
+                <text class="usage" @click="openSettings">{{ usageLabel }}</text>
+                <text class="quota" @click="hasKey ? refreshBalance() : openSettings()">{{ balance }}</text>
+            </div>
             <div style="flex: 1; display: flex; flex-direction: row;">
                 <scroller ref="messageScroller" class="messages-scroller" scroll-direction="vertical"
                     :show-scrollbar="true">
+                    <text v-if="!displayMessages.length && !hasKey" class="item-text" @click="openSettings">点击这里配置 AI · 可从电脑或文件导入</text>
+                    <text v-if="!displayMessages.length && hasKey" class="item-text" @click="openSettings">{{ model ? model + ' · 输入问题开始对话' : '点击选择模型并保存' }}</text>
                     <div v-for="message in displayMessages" :key="message.id">
                         <text :class="'message message-' + message.role">{{ message.content }}</text>
                         <text v-if="![0, 1, 6].includes(message.stopReason)" class="stop-reason-warning">{{
                             getStopReasonText(message.stopReason) }}</text>
-                        <div v-if="message.role === 0 || message.role === 1"
+                        <div v-if="!isStreaming && (message.role === 0 || message.role === 1)"
                             :class="message.role === 0 ? 'message-actions-user' : 'message-actions'">
                             <text v-if="message.role === 0" @click="editUserMessage(message.id)"
                                 :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">编</text>
+                            <text v-if="message.role === 0 && message.id === messages[messages.length - 1].id" @click="generateResponse" class="square-btn">试</text>
                             <text v-if="message.role === 1" @click="regenerateMessage(message.id)"
                                 :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">重</text>
                             <text @click="switchVariant(message.id, -1, message.role === 1)"
@@ -43,6 +51,8 @@
                 </scroller>
 
                 <div class="side-buttons">
+                    <text class="square-btn" @click="isStreaming ? stopGeneration() : $page.finish()">返</text>
+                    <text class="square-btn" @click="newChat">新</text>
                     <text @click="openHistory"
                         :class="'square-btn' + (isStreaming ? ' square-btn-disabled' : '')">历</text>
                     <text @click="openMessageNavigation"

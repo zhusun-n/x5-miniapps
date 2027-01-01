@@ -18,19 +18,27 @@
 -->
 
 <template>
-    <scroller class="container" scroll-direction="vertical" :show-scrollbar="true">
-        <div class="section">
-            <text class="section-title">可用功能</text>
-            
-            <div class="item"><text class="item-text" @click="openAi">AI 助手</text></div>
-            <div class="item"><text class="item-text" @click="FileEditor">文本编辑器</text></div>
-            <div class="item"><text class="item-text" @click="FileManager">文件管理器</text></div>
-            <div class="item"><text class="item-text" @click="PenTerm">PenTerm</text></div>
-            <div class="item"><text class="item-text" @click="Deviceinfo">设备信息</text></div>
-            <div class="item"><text class="item-text" @click="Misc">杂项设置</text></div>
-            <div class="item"><text class="item-text" @click="About">关于我们</text></div>       
+    <div class="container">
+        <div class="page-heading">
+            <text class="section-title">PenTool</text>
+            <text class="page-action" @click="$page.finish()">退出</text>
         </div>
-    </scroller>
+        <div class="menu-row">
+            <text class="menu-item" @click="openAi">AI 助手</text>
+            <text class="menu-item" @click="FileEditor">文本编辑器</text>
+        </div>
+        <div class="menu-row">
+            <text class="menu-item" @click="FileManager">文件管理器</text>
+            <text class="menu-item" @click="PenTerm">PenTerm</text>
+        </div>
+        <div class="menu-row">
+            <text class="menu-item" @click="Deviceinfo">设备信息</text>
+            <text class="menu-item" @click="Misc">杂项设置</text>
+        </div>
+        <div class="menu-row">
+            <text class="menu-item" @click="About">关于我们</text>
+        </div>
+    </div>
 </template>
 
 <style lang="less" scoped>

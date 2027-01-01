@@ -19,7 +19,8 @@
 
 struct SettingsResponse
 {
-    std::string apiKey;
+    bool hasApiKey, keyUnavailable;
+    std::string profile;
     std::string baseUrl;
     std::string modelName;
     int maxTokens;
@@ -27,10 +28,10 @@ struct SettingsResponse
     double topP;
     std::string systemPrompt;
 
-    SettingsResponse(std::string apiKey, std::string baseUrl,
+    SettingsResponse(bool hasApiKey, bool keyUnavailable, std::string baseUrl,
                      std::string modelName, int maxTokens,
                      double temperature, double topP, std::string systemPrompt)
-        : apiKey(apiKey), baseUrl(baseUrl), modelName(modelName),
+        : hasApiKey(hasApiKey), keyUnavailable(keyUnavailable), baseUrl(baseUrl), modelName(modelName),
           maxTokens(maxTokens), temperature(temperature), topP(topP),
           systemPrompt(systemPrompt) {}
 };

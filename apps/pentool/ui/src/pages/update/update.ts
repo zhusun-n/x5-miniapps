@@ -28,7 +28,7 @@ const RELEASE_REPO = 'miniapp';  // 发布版仓库
 const DEV_REPO = 'miniapp_dev';      // 开发版仓库
 
 // 当前版本号（每次发布需要更新）
-const CURRENT_VERSION = '1.2.4';
+const CURRENT_VERSION = '1.2.19';
 // 设备型号（根据设备设置）
 const DEVICE_MODEL = 'a6p'; // 例如: a6p, a6x, a5, c7 等
 
@@ -409,7 +409,7 @@ const update = defineComponent({
             this.otherDeviceModels = [];
             
             try {
-                showLoading('正在检查更新...');
+                showLoading();
                 
                 // 根据当前选择的仓库决定使用哪个仓库名
                 const repoName = this.currentRepo === 'release' ? this.releaseRepoName : this.devRepoName;
@@ -675,7 +675,7 @@ const update = defineComponent({
                     }
                 }
                 
-                showLoading(loadingText);
+                showLoading();
                 
                 // 设置下载路径，包含型号和版本信息
                 const timestamp = Date.now();
@@ -802,7 +802,7 @@ const update = defineComponent({
                     }
                 }
                 
-                showLoading(loadingText);
+                showLoading();
                 
                 // 执行安装命令
                 const installCmd = `miniapp_cli install "${this.downloadPath}"`;

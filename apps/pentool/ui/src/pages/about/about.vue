@@ -22,7 +22,10 @@
         <scroller class="container" scroll-direction="vertical" :show-scrollbar="true">
             <!-- 项目信息 -->
             <div class="section">
-                <text class="section-title">关于应用</text>
+                <div class="page-heading">
+                    <text class="section-title">关于应用</text>
+                    <text class="page-action" @click="$page.finish()">返回</text>
+                </div>
                 
                 <div class="info-card">
                     <text class="project-title">{{ projectName }}</text>

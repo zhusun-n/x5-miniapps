@@ -3,7 +3,10 @@
     <scroller class="scroll-area" scroll-direction="vertical">
       <!-- 页面标题 -->
       <div class="section">
-        <text class="section-title">杂项设置</text>
+        <div class="page-heading">
+            <text class="section-title">杂项设置</text>
+            <text class="page-action" @click="$page.finish()">返回</text>
+        </div>
       </div>
 
       <!-- 亮屏时间 -->

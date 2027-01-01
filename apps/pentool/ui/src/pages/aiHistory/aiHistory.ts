@@ -29,6 +29,7 @@ const aiHistory = defineComponent({
         return {
             $page: {} as FalconPage<aiHistoryOptions>,
             conversationList: [] as any[],
+            pendingId: '', pendingTitle: '', busy: false,
             currentConversationId: '',
 
             searchKeyword: '',
@@ -61,46 +62,40 @@ const aiHistory = defineComponent({
     methods: {
         async loadConversationList() {
             showLoading();
-            AI.getConversationList().then((list) => {
-                this.conversationList = list;
+            try {
+                this.conversationList = await AI.getConversationList();
                 this.currentConversationId = AI.getCurrentConversationId();
-            }).catch((e) => {
-                showError(e as string || '加载对话列表失败');
-            }).finally(() => {
-                hideLoading();
-            });
+            } finally { hideLoading(); }
         },
 
-        async createConversation() {
-            AI.createConversation(`新对话 ${Date.now()}`).then(() => {
-                return this.loadConversationList();
-            }).then(() => {
+        async openChat(id: string) {
+            if (this.busy) return;
+            this.busy = true;
+            try {
+                if (id) await AI.loadConversation(id);
+                else await AI.createConversation('新对话');
+                $falcon.trigger('conversationChanged', true);
                 this.$page.finish();
-            }).catch((e) => {
-                showError(e as string || '创建对话失败');
-            });
+            } catch { showError('打开对话失败'); }
+            finally { this.busy = false; }
         },
 
-        async loadConversation(conversationId: string) {
-            AI.loadConversation(conversationId).then(() => {
-                this.currentConversationId = conversationId;
-                this.$page.finish();
-            }).catch((e) => {
-                showError(e as string || '加载对话失败');
-            });
+        askDelete(id: string, title: string) {
+            if (this.busy) return;
+            this.pendingTitle = title;
+            this.pendingId = id;
         },
-
-        async deleteConversation(conversationId: string) {
-            AI.deleteConversation(conversationId).then(() => {
-                return this.loadConversationList();
-            }).then(() => {
-                showSuccess('对话删除成功');
-                if (conversationId === this.currentConversationId) {
-                    this.currentConversationId = AI.getCurrentConversationId();
-                }
-            }).catch((e) => {
-                showError(e as string || '删除对话失败');
-            });
+        async confirmDelete() {
+            if (!this.pendingId || this.busy) return;
+            this.busy = true;
+            try {
+                await AI.deleteConversation(this.pendingId);
+                this.pendingId = '';
+                await this.loadConversationList();
+                $falcon.trigger('conversationChanged', true);
+                showSuccess('已删除对话');
+            } catch { showError('删除失败'); }
+            finally { this.busy = false; }
         },
 
         editConversationTitle(conversationId: string, currentTitle: string) {
@@ -110,6 +105,7 @@ const aiHistory = defineComponent({
                     const trimmedTitle = value.trim();
                     if (trimmedTitle && trimmedTitle !== currentTitle) {
                         AI.updateConversationTitle(conversationId, trimmedTitle).then(() => {
+                            $falcon.trigger('conversationChanged', true);
                             showSuccess('标题修改成功');
                             return this.loadConversationList();
                         }).catch((e) => {
@@ -118,6 +114,7 @@ const aiHistory = defineComponent({
                     }
                 },
                 (value) => {
+                    if (value.trim().length > 40) return '标题最多 40 个字符';
                     if (!value.trim()) { return '标题不能为空'; }
                 }
             );

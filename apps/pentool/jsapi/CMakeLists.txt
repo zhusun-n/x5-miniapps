@@ -21,6 +21,10 @@ include_directories(
     ${CMAKE_SOURCE_DIR}/lib/nlohmann/include
 )
 find_library(CURL_LIBRARY curl PATHS ${CMAKE_SOURCE_DIR}/lib REQUIRED)
+find_library(CRYPTO_LIBRARY crypto PATHS ${CMAKE_SOURCE_DIR}/lib REQUIRED)
+if(NOT EXISTS "${CMAKE_SOURCE_DIR}/include/PenToolCA.hpp")
+    message(FATAL_ERROR "Generate include/PenToolCA.hpp with tools/embed-ca.py and a certifi CA bundle")
+endif()
 find_library(SQLITE_LIBRARY sqlite3 PATHS ${CMAKE_SOURCE_DIR}/lib REQUIRED)
 link_directories(${IOT_UI_SDK_PATH}/lib)
 message("CURL_LIBRARY: ${CURL_LIBRARY}")
@@ -65,4 +69,5 @@ target_link_libraries(${LIB_NAME} PRIVATE
     ${MID_LIB_NAME}
     ${CURL_LIBRARY}
     ${SQLITE_LIBRARY}
+    ${CRYPTO_LIBRARY}
     -Wl,-unresolved-symbols=ignore-all)

@@ -17,49 +17,31 @@
 
 import { showWarning } from '../components/ToastMessage';
 
-/**
- * 【新增】将软键盘返回的数据安全地转换为 string
- * 只为修复 [object Object]，不改变任何原有流程
- */
-function normalizeKeyboardData(data: any): string {
-    if (typeof data === 'string') {
-        return data;
-    }
-
-    if (data && typeof data === 'object') {
-        if (typeof data.value === 'string') return data.value;
-        if (typeof data.text === 'string') return data.text;
-        if (typeof data.key === 'string') return data.key;
-    }
-
-    // 保底，避免 String(object)
-    return '';
-}
-
 export function openSoftKeyboard(
     get: () => string,
     set: (value: string) => void,
     validate?: (value: string) => string | undefined
 ) {
     const currentValue = get();
-    $falcon.navTo('softKeyboard', { data: currentValue });
 
     const handler = (e: { data: any }) => {
-        // ⭐【唯一修复点】
-        const newValue = normalizeKeyboardData(e.data);
+        $falcon.off('softKeyboard', handler);
+        const result = e.data;
+        if (result?.cancelled) return;
+        const newValue = typeof result === 'string' ? result : result?.value ?? result?.text ?? result?.key;
+        if (typeof newValue !== 'string') return;
 
         if (validate) {
             const validationError = validate(newValue);
             if (validationError) {
                 showWarning(validationError);
-                $falcon.off('softKeyboard', handler);
                 return;
             }
         }
 
         set(newValue);
-        $falcon.off('softKeyboard', handler);
     };
 
     $falcon.on('softKeyboard', handler);
+    $falcon.navTo('softKeyboard', { data: currentValue });
 }

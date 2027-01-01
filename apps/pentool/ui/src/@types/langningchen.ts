@@ -50,7 +50,9 @@ export interface ConversationInfo {
 
 
 export interface SettingsResponse {
-    apiKey: string;
+    profile: string;
+    hasApiKey: boolean;
+    keyUnavailable: boolean;
     baseUrl: string;
     modelName: string;
     maxTokens: number;

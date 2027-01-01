@@ -16,6 +16,8 @@
 // along with miniapp.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "Fetch.hpp"
+#include <PenToolCA.hpp>
+#include <memory>
 #include "strUtils.hpp"
 #include <iostream>
 #include <sstream>
@@ -49,30 +51,37 @@ static int xferinfo(void *clientp, curl_off_t dltotal, curl_off_t dlnow, curl_of
         return 1;
     return 0;
 }
+struct StreamState {
+    const FetchOptions &options;
+    std::string pending;
+};
+
 size_t Fetch::StreamWriteCallback(void *contents, size_t size, size_t nmemb, void *userdata)
 {
     size_t totalSize = size * nmemb;
     try
     {
-        const FetchOptions *options = static_cast<const FetchOptions *>(userdata);
-        if (options && options->cancelled && options->cancelled->load())
+        auto &state = *static_cast<StreamState *>(userdata);
+        const auto *options = &state.options;
+        if (options->cancelled && options->cancelled->load())
             return 0;
         if (options && options->streamCallback)
         {
-            std::string chunk((char *)contents, totalSize);
-            std::istringstream stream(chunk);
-            std::string line;
-            while (std::getline(stream, line))
+            state.pending.append(static_cast<char *>(contents), totalSize);
+            size_t end;
+            while ((end = state.pending.find('\n')) != std::string::npos)
             {
-                line = strUtils::trimEnd(line);
-                if (line.substr(0, 6) == "data: ")
-                    options->streamCallback(line.substr(6));
+                auto line = strUtils::trimEnd(state.pending.substr(0, end));
+                state.pending.erase(0, end + 1);
+                if (line.rfind("data:", 0) == 0)
+                    options->streamCallback(strUtils::trim(line.substr(5)));
             }
+            if (state.pending.size() > 1048576) return 0;
         }
     }
     catch (const std::exception &e)
     {
-        std::cerr << "Stream write callback error: " << e.what() << std::endl;
+        return 0;
     }
     return totalSize;
 }
@@ -93,7 +102,14 @@ size_t Fetch::HeaderCallback(char *buffer, size_t size, size_t nitems, std::unor
 
 Response Fetch::fetch(const std::string &url, const FetchOptions &options)
 {
-    CURL *curl = curl_easy_init();
+    auto auth = options.headers.find("Authorization");
+    if (auth == options.headers.end()) auth = options.headers.find("x-api-key");
+    const bool privateRequest = auth != options.headers.end();
+    if (privateRequest && (url.rfind("https://", 0) != 0 || auth->second.size() <= (auth->first == "Authorization" ? 7u : 0u)
+        || auth->second.find_first_of("\r\n") != std::string::npos))
+        throw std::runtime_error("Configure an HTTPS endpoint and API key");
+    std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> handle(curl_easy_init(), curl_easy_cleanup);
+    CURL *curl = handle.get();
     if (!curl)
         THROW_CURL_ERROR(CURLE_FAILED_INIT);
 
@@ -106,9 +122,12 @@ Response Fetch::fetch(const std::string &url, const FetchOptions &options)
     ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_HEADERDATA, &responseHeaders));
     if (options.timeout > 0)
         ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_TIMEOUT, options.timeout));
-    ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, options.followRedirects ? 1L : 0L));
-    ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L));
-    ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L));
+    ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, !privateRequest && options.followRedirects ? 1L : 0L));
+    ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L));
+    ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L));
+    curl_blob roots{const_cast<char *>(penToolCA), sizeof(penToolCA) - 1, CURL_BLOB_NOCOPY};
+    ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &roots));
+    ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 12L));
 
     if (options.cancelled)
     {
@@ -117,10 +136,11 @@ Response Fetch::fetch(const std::string &url, const FetchOptions &options)
         ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L));
     }
 
+    StreamState streamState{options, {}};
     if (options.stream && options.streamCallback)
     {
         ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, StreamWriteCallback));
-        ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_WRITEDATA, &options));
+        ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_WRITEDATA, &streamState));
     }
     else
     {
@@ -146,6 +166,7 @@ Response Fetch::fetch(const std::string &url, const FetchOptions &options)
     struct curl_slist *headers = nullptr;
     for (const auto &header : options.headers)
         headers = curl_slist_append(headers, std::string(header.first + ": " + header.second).c_str());
+    std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headerList(headers, curl_slist_free_all);
     if (headers)
         ASSERT_CURL_OK(curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers));
 
@@ -153,9 +174,7 @@ Response Fetch::fetch(const std::string &url, const FetchOptions &options)
 
     ASSERT_CURL_OK(curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &responseCode));
 
-    if (headers)
-        curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
+
 
     Response response(responseCode, responseBody);
     response.headers = responseHeaders;

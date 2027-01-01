@@ -35,6 +35,9 @@ const ai = defineComponent({
             jumpToMessageId: '',
 
             currentConversationId: '',
+            report: {} as any,
+            model: '', balance: '', hasKey: false, startTime: 0, liveSpeed: '',
+            waiting: false, balanceRequest: 0,
         };
     },
 
@@ -52,8 +55,16 @@ const ai = defineComponent({
             this.refreshMessages();
             AI.on('ai_stream', (data: string) => {
                 this.streamingContent += data;
+                const n = this.streamingContent.length;
+                const ascii = (this.streamingContent.match(/[\x00-\x7f]/g) || []).length;
+                const count = Math.ceil(n - ascii * 0.75);
+                const seconds = Math.max(0.1, (Date.now() - this.startTime) / 1000);
+                this.liveSpeed = '约 ' + count + ' tokens · ' + (count / seconds).toFixed(1) + ' t/s';
                 this.$forceUpdate();
             });
+            this.$page.on('aiSettingsChanged', this.reloadSettings);
+            this.$page.on('conversationChanged', this.reloadSettings);
+            this.refreshBalance();
             $falcon.on<string>('jump', this.jumpHandler);
         } catch (e) {
             showError(e as string || 'AI 初始化失败');
@@ -61,8 +72,16 @@ const ai = defineComponent({
     },
 
     computed: {
+        usageLabel(): string {
+            const r = this.report;
+            if (this.isStreaming) return this.liveSpeed || '正在处理…';
+            if (r.output === undefined) return this.model || '请选择模型';
+            return (r.estimated ? '约 ' : '') + '入 ' + r.input + ' 出 ' + r.output +
+                ' 辅 ' + r.extra + ' · ' + Number(r.speed).toFixed(1) + ' t/s · 累计 ' +
+                (r.approx ? '≈' : '') + r.total + (r.compression ? ' · ' + r.compression : '');
+        },
         displayMessages(): ConversationNode[] {
-            let messages = this.messages;
+            let messages = this.messages.filter(msg => msg.role !== ROLE.ROLE_SYSTEM);
             if (this.jumpToMessageId) {
                 const jumpIndex = messages.findIndex(msg => msg.id === this.jumpToMessageId);
                 if (jumpIndex !== -1) {
@@ -77,12 +96,12 @@ const ai = defineComponent({
                 }
                 else if (lastMessage) {
                     const tempId = `streaming_${Date.now()}`;
-                    lastMessage.childIds.push(tempId);
+
                     const streamingMessage: ConversationNode = {
                         role: ROLE.ROLE_ASSISTANT,
-                        content: '',
+                        content: this.streamingContent,
                         timestamp: new Date().toISOString(),
-                        id: '',
+                        id: tempId,
                         parentId: '',
                         childIds: [],
                         stopReason: STOP_REASON.STOP_REASON_NONE
@@ -98,6 +117,35 @@ const ai = defineComponent({
     },
 
     methods: {
+        reloadSettings() {
+            if (this.isStreaming) return;
+            AI.initialize();
+            this.jumpToMessageId = '';
+            this.refreshMessages();
+            this.refreshBalance();
+        },
+        async refreshBalance() {
+            const seq = ++this.balanceRequest;
+            const settings = AI.getSettings();
+            this.hasKey = settings.hasApiKey;
+            this.model = settings.modelName;
+            this.balance = this.hasKey ? '查余额…' : '配置密钥';
+            if (!this.hasKey) return;
+            try {
+                const value = await AI.getUserBalance();
+                if (seq === this.balanceRequest) this.balance = value;
+            } catch { if (seq === this.balanceRequest) this.balance = '余额不可用'; }
+        },
+        async newChat() {
+            if (this.isStreaming || this.waiting) return;
+            this.waiting = true;
+            try {
+                await AI.createConversation('新对话');
+                this.jumpToMessageId = '';
+                this.refreshMessages();
+            } catch { showError('新建失败'); }
+            finally { this.waiting = false; }
+        },
         onPageShow() {
             this.refreshMessages();
         },
@@ -109,52 +157,59 @@ const ai = defineComponent({
 
         refreshMessages() {
             try {
+                this.report = JSON.parse(AI.sessionInfo());
+                const id = AI.getCurrentConversationId();
+                if (id !== this.currentConversationId) {
+                    this.currentConversationId = id;
+                    this.currentInput = '';
+                    this.jumpToMessageId = '';
+                }
                 this.messages = AI.getCurrentPath().map((node: ConversationNode) => ({ ...node, childIds: [...node.childIds] }));
             } catch (e) {
                 showError(e as string || '获取消息失败');
             }
         },
-        getMessage(messageId: string): ConversationNode | undefined { return this.displayMessages.find(m => m.id === messageId); },
+        getMessage(messageId: string): ConversationNode | undefined { return this.messages.find(m => m.id === messageId); },
 
         async sendMessage(userMessage: string) {
             if (!this.aiInitialized || this.isStreaming || !userMessage?.trim()) return;
+            if (!this.hasKey || !this.model) {
+                showError('请先在「设」中配置密钥并选择模型');
+                return;
+            }
             userMessage = userMessage.trim();
 
-            this.streamingContent = '';
-
-            AI.addUserMessage(userMessage).then(() => {
+            if (this.waiting) return;
+            this.waiting = true;
+            try {
+                await AI.addUserMessage(userMessage);
+                this.currentInput = '';
                 this.refreshMessages();
-                this.$forceUpdate();
-                this.generateResponse();
-            }).catch((e) => {
-                showError(e as string || '添加用户消息失败');
-            });
-            this.currentInput = '';
+                await this.generateResponse();
+            } catch { showError('无法添加消息'); }
+            finally { this.waiting = false; }
         },
 
         async generateResponse() {
+            if (this.isStreaming || !this.hasKey || !this.model) return;
+            this.startTime = Date.now();
+            this.liveSpeed = '';
+            this.streamingContent = '';
             this.isStreaming = true;
-            AI.generateResponse().then(() => {
-                this.refreshMessages();
-                this.$forceUpdate();
-            }).catch((e) => {
-                showError(e as string || '生成响应失败');
-            }).finally(() => {
+            try {
+                await AI.generateResponse();
+            } catch {
+                showError('请求失败，可检查连接、模型、密钥后重试');
+            } finally {
                 this.isStreaming = false;
                 this.streamingContent = '';
-            });
+                this.refreshMessages();
+                this.refreshBalance();
+            }
         },
 
         stopGeneration() {
-            if (this.isStreaming) {
-                AI.stopGeneration();
-                setTimeout(() => {
-                    this.isStreaming = false;
-                    this.streamingContent = '';
-                    this.refreshMessages();
-                    this.$forceUpdate();
-                }, 100);
-            }
+            if (this.isStreaming) AI.stopGeneration();
         },
 
         loadSoftKeyboard() {
@@ -192,7 +247,8 @@ const ai = defineComponent({
 
         switchVariant(messageId: string, direction: number) {
             if (this.isStreaming) return;
-            const message = this.getMessage(messageId)!;
+            const message = this.getMessage(messageId);
+            if (!message) return;
             const parentMessage = this.getMessage(message.parentId);
             if (!parentMessage) return;
             const currentIndex = parentMessage.childIds.indexOf(messageId);
@@ -218,7 +274,8 @@ const ai = defineComponent({
 
         canGoVariant(messageId: string, direction: number): boolean {
             if (this.isStreaming) return false;
-            const message = this.getMessage(messageId)!;
+            const message = this.getMessage(messageId);
+            if (!message) return false;
             const parentMessage = this.getMessage(message.parentId);
             if (!parentMessage) return false;
 
@@ -249,7 +306,8 @@ const ai = defineComponent({
         },
 
         getVariantInfo(messageId: string): string {
-            const message = this.getMessage(messageId)!;
+            const message = this.getMessage(messageId);
+            if (!message) return "";
             const parentMessage = this.getMessage(message.parentId);
             if (!parentMessage) return "1/1";
 

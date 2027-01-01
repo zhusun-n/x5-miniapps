@@ -23,13 +23,36 @@
 #include <regex>
 #include <chrono>
 
+#include "Profile.hpp"
+
+SettingsResponse AI::readProfile(const std::string &id, std::string &key) {
+    SettingsResponse s(false, false, Profiles::endpoint(id), Profiles::initial(id), 1000, 0.7, 1.0, defaultPrompt);
+    s.profile = id;
+    conversationManager.loadApiSettings(id, s.keyUnavailable, key, s.baseUrl, s.modelName, s.maxTokens,
+                                        s.temperature, s.topP, s.systemPrompt);
+    if (s.systemPrompt == "你是一个有用的助手。请尽力回答问题。请不要使用任何 Markdown 语法或者表情符号等特殊字符来格式化回答。")
+        s.systemPrompt = defaultPrompt;
+    Profiles::validate(id, s.baseUrl, s.modelName);
+    s.hasApiKey = !key.empty();
+    return s;
+}
+
 AI::AI()
 {
-    std::lock_guard<std::mutex> settingsLock(settingsMutex);
-    std::lock_guard<std::mutex> conversationLock(conversationMutex);
-
-    conversationManager.loadApiSettings(apiKey, baseUrl, model, maxTokens, temperature, topP, systemPrompt);
-
+    profile = conversationManager.meta("activeProfile");
+    if (profile.empty()) profile = "default";
+    auto s = readProfile(profile, apiKey);
+    if (profile == "default" && s.baseUrl.empty() && s.modelName.empty()) {
+        profile = Profiles::deep;
+        s = readProfile(profile, apiKey);
+    }
+    baseUrl = s.baseUrl;
+    model = s.modelName;
+    keyUnavailable = s.keyUnavailable;
+    maxTokens = s.maxTokens;
+    topP = s.topP;
+    temperature = s.temperature;
+    systemPrompt = s.systemPrompt;
     auto conversationsResponse = conversationManager.getConversationList();
     if (conversationsResponse.empty())
     {
@@ -45,6 +68,8 @@ AI::AI()
     else
     {
         conversationId = conversationsResponse[0].id;
+        auto active = conversationManager.meta("activeConversation");
+        for (const auto &entry : conversationsResponse) if (entry.id == active) conversationId = active;
         std::unique_lock<std::shared_mutex> stateLock(stateMutex);
         conversationManager.loadConversation(conversationId, nodeMap, rootNodeId, currentNodeId);
     }
@@ -98,9 +123,8 @@ bool AI::deleteNode(const std::string &nodeId)
         if (it != parent->childIds.end())
             parent->childIds.erase(it);
     }
+    if (currentNodeId == nodeId) currentNodeId = node->parentId;
     nodeMap.erase(nodeId);
-    if (currentNodeId == nodeId)
-        currentNodeId = node->parentId;
     stateLock.unlock();
     saveConversation();
     return true;
@@ -113,6 +137,7 @@ bool AI::switchNode(const std::string &nodeId)
     if (node)
     {
         currentNodeId = nodeId;
+        conversationManager.put("cursor:" + conversationId, currentNodeId);
         return true;
     }
     return false;
@@ -154,6 +179,8 @@ void AI::saveConversation()
     if (!conversationId.empty())
     {
         conversationManager.saveConversation(conversationId, nodeMap);
+        conversationManager.put("cursor:" + conversationId, currentNodeId);
+        conversationManager.put("activeConversation", conversationId);
     }
 }
 
@@ -186,8 +213,14 @@ void AI::loadConversation(const std::string &conversationId)
 {
     std::lock_guard<std::mutex> conversationLock(conversationMutex);
     std::unique_lock<std::shared_mutex> stateLock(stateMutex);
+    decltype(nodeMap) loaded;
+    std::string root, leaf;
+    conversationManager.loadConversation(conversationId, loaded, root, leaf);
+    nodeMap.swap(loaded);
+    rootNodeId = root;
+    currentNodeId = leaf;
     this->conversationId = conversationId;
-    conversationManager.loadConversation(conversationId, nodeMap, rootNodeId, currentNodeId);
+    conversationManager.put("activeConversation", conversationId);
 }
 
 void AI::deleteConversation(const std::string &conversationId)
@@ -205,6 +238,7 @@ void AI::deleteConversation(const std::string &conversationId)
         if (!conversations.empty())
         {
             this->conversationId = conversations[0].id;
+            conversationManager.put("activeConversation", this->conversationId);
             conversationManager.loadConversation(this->conversationId, nodeMap, rootNodeId, currentNodeId);
         }
         else
@@ -222,237 +256,46 @@ void AI::updateConversationTitle(const std::string &conversationId, const std::s
 {
     std::lock_guard<std::mutex> conversationLock(conversationMutex);
     conversationManager.updateConversationTitle(conversationId, title);
+    conversationManager.put("manual:" + conversationId, "1");
 }
 
 void AI::setSettings(const std::string &apiKey, const std::string &baseUrl,
                      const std::string &model, int maxTokens,
-                     double temperature, double topP, std::string systemPrompt)
+                     double temperature, double topP, std::string systemPrompt, bool keepKey, const std::string &id)
 {
     std::lock_guard<std::mutex> settingsLock(settingsMutex);
-    this->apiKey = apiKey, this->baseUrl = baseUrl;
+    Profiles::validate(id, baseUrl, model);
+    std::string secret = apiKey;
+    if (keepKey) {
+        auto existing = readProfile(id, secret);
+        if (existing.keyUnavailable || (!secret.empty() && baseUrl != existing.baseUrl))
+            throw std::runtime_error("Re-enter key for this endpoint");
+    }
+    if (baseUrl.size() > 512 || !std::regex_match(baseUrl, std::regex(R"(^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*$)"))
+        || baseUrl.back() != '/' || secret.size() > 4096 || secret.find_first_of("\r\n") != std::string::npos
+        || (model.empty() && id != "default") || model.size() > 256 || maxTokens < 1 || maxTokens > 1048576
+        || !(temperature >= 0 && temperature <= 1 && topP >= 0 && topP <= 1) || systemPrompt.size() > 16384)
+        throw std::runtime_error("Invalid AI settings");
+    conversationManager.saveApiSettings(id, secret, baseUrl, model, maxTokens, temperature, topP, systemPrompt);
+    conversationManager.put("activeProfile", id);
+    keyUnavailable = false;
+    profile = id;
+    this->apiKey = secret, this->baseUrl = baseUrl;
     this->model = model, this->maxTokens = maxTokens;
     this->temperature = temperature, this->topP = topP, this->systemPrompt = systemPrompt;
-    conversationManager.saveApiSettings(apiKey, baseUrl, model, maxTokens, temperature, topP, systemPrompt);
 }
-SettingsResponse AI::getSettings() const
+SettingsResponse AI::getSettings(const std::string &id)
 {
-    std::lock_guard<std::mutex> settingsLock(settingsMutex);
-    return SettingsResponse(apiKey, baseUrl,
-                            model, maxTokens,
-                            temperature, topP, systemPrompt);
+    std::lock_guard<std::mutex> lock(settingsMutex);
+    std::string ignored;
+    return readProfile(id.empty() ? profile : id, ignored);
 }
 
-std::string AI::generateResponse(AIStreamCallback streamCallback)
-{
-    nlohmann::json requestJson;
-    {
-        std::lock_guard<std::mutex> settingsLock(settingsMutex);
-        requestJson["model"] = model;
-        requestJson["max_tokens"] = maxTokens;
-        requestJson["temperature"] = temperature;
-        requestJson["top_p"] = topP;
-    }
-
-    requestJson["stream"] = true;
-
-    const std::string_view roleString[3] = {"user", "assistant", "system"};
-    nlohmann::json messagesArray = nlohmann::json::array();
-
-    {
-        std::shared_lock<std::shared_mutex> stateLock(stateMutex);
-        for (const auto &msg : getPathFromRoot(currentNodeId))
-            messagesArray.push_back({{"role", roleString[msg.role]},
-                                     {"content", msg.content}});
-    }
-
-    requestJson["messages"] = messagesArray;
-
-    std::string fullAssistantResponse;
-    std::mutex responseMutex;
-    bool wasCancelled = false;
-    bool responseStarted = false;
-    std::string assistantNodeId;
-    ConversationNode::STOP_REASON finalStopReason = ConversationNode::STOP_REASON_NONE;
-
-    std::shared_ptr<std::atomic<bool>> cancellationToken;
-    {
-        std::lock_guard<std::mutex> cancelLock(requestCancelMutex);
-        currentRequestCancelled = std::make_shared<std::atomic<bool>>(false);
-        cancellationToken = currentRequestCancelled;
-    }
-
-    StreamCallback packedStreamCallback = [&fullAssistantResponse, &responseMutex, &wasCancelled, &responseStarted, &assistantNodeId, &finalStopReason, cancellationToken, streamCallback, this](const std::string &chunk)
-    {
-        if (cancellationToken->load())
-        {
-            wasCancelled = true;
-            finalStopReason = ConversationNode::STOP_REASON_USER_STOPPED;
-            return;
-        }
-
-        if (chunk.empty() || chunk == "[DONE]")
-            return;
-
-        nlohmann::json chunkJson = nlohmann::json::parse(chunk);
-        auto choice = chunkJson["choices"][0];
-
-        if (choice["finish_reason"].is_string())
-        {
-            std::string finishReason = choice["finish_reason"];
-            if (finishReason == "stop")
-                finalStopReason = ConversationNode::STOP_REASON_STOP;
-            else if (finishReason == "length")
-                finalStopReason = ConversationNode::STOP_REASON_LENGTH;
-            else if (finishReason == "content_filter")
-                finalStopReason = ConversationNode::STOP_REASON_CONTENT_FILTER;
-            else
-                finalStopReason = ConversationNode::STOP_REASON_ERROR;
-        }
-
-        std::string content = "";
-        if (choice["delta"]["reasoning_content"].is_string())
-            content += choice["delta"]["reasoning_content"];
-        if (choice["delta"]["content"].is_string())
-            content += choice["delta"]["content"];
-        if (content != "")
-        {
-            {
-                std::lock_guard<std::mutex> lock(responseMutex);
-                fullAssistantResponse += content;
-
-                if (!responseStarted && !content.empty())
-                {
-                    responseStarted = true;
-                    std::unique_lock<std::shared_mutex> stateLock(stateMutex);
-                    assistantNodeId = strUtils::randomId();
-                    ConversationNode *parent = findNode(currentNodeId);
-                    if (parent)
-                        parent->childIds.push_back(assistantNodeId);
-                    nodeMap[assistantNodeId] = std::make_unique<ConversationNode>(assistantNodeId, ConversationNode::ROLE_ASSISTANT, fullAssistantResponse, currentNodeId);
-                    currentNodeId = assistantNodeId;
-                    stateLock.unlock();
-                    saveConversation();
-                }
-                else if (responseStarted && !assistantNodeId.empty())
-                {
-                    std::unique_lock<std::shared_mutex> stateLock(stateMutex);
-                    ConversationNode *assistantNode = findNode(assistantNodeId);
-                    if (assistantNode)
-                        assistantNode->content = fullAssistantResponse;
-                    stateLock.unlock();
-                    saveConversation();
-                }
-            }
-            streamCallback(content);
-        }
-    };
-
-    std::string currentApiKey, currentBaseUrl;
-    {
-        std::lock_guard<std::mutex> settingsLock(settingsMutex);
-        currentApiKey = apiKey;
-        currentBaseUrl = baseUrl;
-    }
-
-    Response response = Fetch::fetch(currentBaseUrl + "chat/completions",
-                                     FetchOptions("POST",
-                                                  {{"Content-Type", "application/json"},
-                                                   {"Authorization", "Bearer " + currentApiKey},
-                                                   {"Accept", "text/event-stream"}},
-                                                  requestJson.dump(),
-                                                  true,
-                                                  packedStreamCallback,
-                                                  0,
-                                                  cancellationToken));
-    {
-        std::lock_guard<std::mutex> cancelLock(requestCancelMutex);
-        currentRequestCancelled = nullptr;
-    }
-    if (wasCancelled || cancellationToken->load())
-    {
-        std::lock_guard<std::mutex> lock(responseMutex);
-        if (responseStarted && !assistantNodeId.empty())
-        {
-            std::unique_lock<std::shared_mutex> stateLock(stateMutex);
-            ConversationNode *assistantNode = findNode(assistantNodeId);
-            if (assistantNode)
-            {
-                assistantNode->stopReason = ConversationNode::STOP_REASON_USER_STOPPED;
-            }
-            stateLock.unlock();
-            saveConversation();
-        }
-        return fullAssistantResponse;
-    }
-    if (!response.isOk())
-        THROW_NETWORK_ERROR(response.status);
-
-    {
-        std::lock_guard<std::mutex> lock(responseMutex);
-        if (!responseStarted && !fullAssistantResponse.empty())
-        {
-            addNode(ConversationNode::ROLE_ASSISTANT, fullAssistantResponse);
-        }
-        else if (responseStarted && !assistantNodeId.empty() && finalStopReason != ConversationNode::STOP_REASON_NONE)
-        {
-            std::unique_lock<std::shared_mutex> stateLock(stateMutex);
-            ConversationNode *assistantNode = findNode(assistantNodeId);
-            if (assistantNode)
-            {
-                assistantNode->stopReason = finalStopReason;
-            }
-            stateLock.unlock();
-            saveConversation();
-        }
-        return fullAssistantResponse;
-    }
-}
-
-void AI::stopGeneration()
-{
-    std::lock_guard<std::mutex> cancelLock(requestCancelMutex);
-    if (currentRequestCancelled)
-        currentRequestCancelled->store(true);
-}
-
-std::vector<std::string> AI::getModels()
-{
-    std::string currentApiKey, currentBaseUrl;
-    {
-        std::lock_guard<std::mutex> settingsLock(settingsMutex);
-        currentApiKey = apiKey;
-        currentBaseUrl = baseUrl;
-    }
-
-    std::vector<std::string> modelIds;
-    Response response = Fetch::fetch(currentBaseUrl + "models",
-                                     FetchOptions("GET",
-                                                  {{"Authorization", "Bearer " + currentApiKey}}));
-    if (!response.isOk())
-        THROW_NETWORK_ERROR(response.status);
-    nlohmann::json responseJson = response.json();
-    for (const auto &model : responseJson.at("data"))
-        modelIds.push_back(model.at("id"));
-    return modelIds;
-}
-
-float AI::getUserBalance()
-{
-    std::string currentApiKey, currentBaseUrl;
-    {
-        std::lock_guard<std::mutex> settingsLock(settingsMutex);
-        currentApiKey = apiKey;
-        currentBaseUrl = baseUrl;
-    }
-
-    Response response = Fetch::fetch(currentBaseUrl + "user/balance",
-                                     FetchOptions("GET",
-                                                  {{"Authorization", "Bearer " + currentApiKey}}));
-    if (!response.isOk())
-        THROW_NETWORK_ERROR(response.status);
-    nlohmann::json responseJson = response.json();
-    for (const auto &balanceInfo : responseJson.at("balance_infos"))
-        if (balanceInfo.at("currency") == "CNY")
-            return std::atof(std::string(balanceInfo.at("total_balance")).c_str());
-    return 0.0f;
+std::string AI::sessionInfo() {
+    std::shared_lock<std::shared_mutex> lock(stateMutex);
+    auto stats = nlohmann::json::parse(conversationManager.meta("stats:" + conversationId), nullptr, false);
+    if (!stats.is_object()) stats = nlohmann::json::object();
+    for (const auto &entry : conversationManager.getConversationList())
+        if (entry.id == conversationId) stats["title"] = entry.title;
+    return stats.dump();
 }

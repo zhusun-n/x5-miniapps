@@ -1,0 +1,5 @@
+{
+  "profile": "grok",
+  "baseUrl": "https://api.x.ai/v1/",
+  "modelName": "grok-4.7"
+}

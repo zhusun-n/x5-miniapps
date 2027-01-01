@@ -33,6 +33,8 @@ private:
     mutable std::mutex dbMutex;
 
 public:
+    std::string meta(const std::string &key);
+    void put(const std::string &key, const std::string &value);
     ConversationManager();
     ~ConversationManager() = default;
 
@@ -47,10 +49,10 @@ public:
                           std::unordered_map<std::string, std::unique_ptr<ConversationNode>> &nodeMap,
                           std::string &rootNodeId, std::string &leafNodeId);
 
-    void saveApiSettings(const std::string &apiKey, const std::string &baseUrl,
+    void saveApiSettings(const std::string &profile, const std::string &apiKey, const std::string &baseUrl,
                          const std::string &model, int maxTokens,
                          double temperature, double topP, const std::string &systemPrompt);
-    void loadApiSettings(std::string &apiKey, std::string &baseUrl,
+    void loadApiSettings(const std::string &profile, bool &keyUnavailable, std::string &apiKey, std::string &baseUrl,
                          std::string &model, int &maxTokens,
                          double &temperature, double &topP, std::string &systemPrompt);
 };

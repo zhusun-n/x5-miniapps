@@ -36,5 +36,5 @@ public:
     {
         return value(column, std::to_string(data));
     }
-    int64_t execute() const;
+    int64_t execute(bool replace = false) const;
 };

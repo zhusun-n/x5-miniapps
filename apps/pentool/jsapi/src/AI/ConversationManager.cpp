@@ -17,11 +17,15 @@
 
 #include "ConversationManager.hpp"
 #include "strUtils.hpp"
+#include "KeyStore.hpp"
+#ifndef PENTOOL_AI_DB
+#define PENTOOL_AI_DB "/userdisk/database/langningchen-ai.db"
+#endif
 #include <chrono>
 #include <algorithm>
 #include <stdexcept>
 
-ConversationManager::ConversationManager() : database("/userdisk/database/langningchen-ai.db")
+ConversationManager::ConversationManager() : database(PENTOOL_AI_DB)
 {
     database.table("conversations")
         .column("id", TABLE::TEXT, TABLE::PRIMARY_KEY)
@@ -38,6 +42,9 @@ ConversationManager::ConversationManager() : database("/userdisk/database/langni
         .column("stop_reason", TABLE::INTEGER, TABLE::NOT_NULL)
         .column("created_at", TABLE::INTEGER, TABLE::NOT_NULL)
         .execute();
+    database.table("ai_meta")
+        .column("id", TABLE::TEXT, TABLE::PRIMARY_KEY)
+        .column("value", TABLE::TEXT, TABLE::NOT_NULL).execute();
     database.table("api_settings")
         .column("id", TABLE::TEXT, TABLE::PRIMARY_KEY)
         .column("api_key", TABLE::TEXT, TABLE::NOT_NULL)
@@ -48,6 +55,16 @@ ConversationManager::ConversationManager() : database("/userdisk/database/langni
         .column("top_p", TABLE::REAL, TABLE::NOT_NULL)
         .column("system_prompt", TABLE::TEXT, TABLE::NOT_NULL)
         .execute();
+}
+
+std::string ConversationManager::meta(const std::string &key) {
+    std::lock_guard<std::mutex> lock(dbMutex);
+    auto rows = database.select("ai_meta").where("id", key).execute();
+    return rows.empty() ? "" : rows.front().at("value");
+}
+void ConversationManager::put(const std::string &key, const std::string &value) {
+    std::lock_guard<std::mutex> lock(dbMutex);
+    database.insert("ai_meta").value("id", key).value("value", value).execute(true);
 }
 
 std::vector<ConversationInfo> ConversationManager::getConversationList()
@@ -87,12 +104,16 @@ void ConversationManager::createConversation(const std::string &title, std::stri
 void ConversationManager::deleteConversation(const std::string &conversationId)
 {
     std::lock_guard<std::mutex> lock(dbMutex);
-    database.remove("conversation_nodes")
-        .where("conversation_id", conversationId)
-        .execute();
-    database.remove("conversations")
-        .where("id", conversationId)
-        .execute();
+    database.transaction([&] {
+        database.remove("conversation_nodes")
+            .where("conversation_id", conversationId)
+            .execute();
+        for (auto prefix : {"cursor:", "stats:", "summary:", "manual:"})
+            database.remove("ai_meta").where("id", prefix + conversationId).execute();
+        database.remove("conversations")
+            .where("id", conversationId)
+            .execute();
+    });
 }
 void ConversationManager::updateConversationTitle(const std::string &conversationId, const std::string &title)
 {
@@ -107,35 +128,37 @@ void ConversationManager::saveConversation(const std::string &conversationId,
                                            const std::unordered_map<std::string, std::unique_ptr<ConversationNode>> &nodeMap)
 {
     std::lock_guard<std::mutex> lock(dbMutex);
-    auto currentTime = std::chrono::duration_cast<std::chrono::seconds>(
-                           std::chrono::system_clock::now().time_since_epoch())
-                           .count();
+    database.transaction([&] {
+        auto currentTime = std::chrono::duration_cast<std::chrono::seconds>(
+                               std::chrono::system_clock::now().time_since_epoch())
+                               .count();
 
-    database.update("conversations")
-        .set("updated_at", currentTime)
-        .where("id", conversationId)
-        .execute();
-
-    database.remove("conversation_nodes")
-        .where("conversation_id", conversationId)
-        .execute();
-
-    for (const auto &pair : nodeMap)
-    {
-        const auto &node = pair.second;
-        if (!node)
-            continue;
-
-        database.insert("conversation_nodes")
-            .value("id", node->id)
-            .value("conversation_id", conversationId)
-            .value("parent_id", node->parentId)
-            .value("role", (int)node->role)
-            .value("content", node->content)
-            .value("stop_reason", (int)node->stopReason)
-            .value("created_at", currentTime)
+        database.update("conversations")
+            .set("updated_at", currentTime)
+            .where("id", conversationId)
             .execute();
-    }
+
+        database.remove("conversation_nodes")
+            .where("conversation_id", conversationId)
+            .execute();
+
+        for (const auto &pair : nodeMap)
+        {
+            const auto &node = pair.second;
+            if (!node)
+                continue;
+
+            database.insert("conversation_nodes")
+                .value("id", node->id)
+                .value("conversation_id", conversationId)
+                .value("parent_id", node->parentId)
+                .value("role", (int)node->role)
+                .value("content", node->content)
+                .value("stop_reason", (int)node->stopReason)
+                .value("created_at", currentTime)
+                .execute();
+        }
+    });
 }
 void ConversationManager::loadConversation(const std::string &conversationId,
                                            std::unordered_map<std::string, std::unique_ptr<ConversationNode>> &nodeMap,
@@ -173,46 +196,65 @@ void ConversationManager::loadConversation(const std::string &conversationId,
             nodeMap[pair.first]->childIds = pair.second;
 
     leafNodeId = rootNodeId;
+    if (rootNodeId.empty() || !nodeMap.count(rootNodeId)) throw std::runtime_error("Empty conversation");
+    auto saved = database.select("ai_meta").where("id", "cursor:" + conversationId).execute();
+    if (!saved.empty() && nodeMap.count(saved.front().at("value"))) {
+        leafNodeId = saved.front().at("value");
+        return;
+    }
     while (!nodeMap[leafNodeId]->childIds.empty())
         leafNodeId = nodeMap[leafNodeId]->childIds.back();
 }
 
-void ConversationManager::saveApiSettings(const std::string &apiKey, const std::string &baseUrl,
+void ConversationManager::saveApiSettings(const std::string &profile, const std::string &apiKey, const std::string &baseUrl,
                                           const std::string &model, int maxTokens,
                                           double temperature, double topP, const std::string &systemPrompt)
 {
     std::lock_guard<std::mutex> lock(dbMutex);
-    database.remove("api_settings").execute();
+    const auto encrypted = KeyStore::seal(apiKey, profile == "default" ? baseUrl : profile + "|" + baseUrl);
     database.insert("api_settings")
-        .value("id", "default")
-        .value("api_key", apiKey)
+        .value("id", profile)
+        .value("api_key", encrypted)
         .value("base_url", baseUrl)
         .value("model", model)
         .value("max_tokens", maxTokens)
         .value("temperature", temperature)
         .value("top_p", topP)
         .value("system_prompt", systemPrompt)
-        .execute();
+        .execute(true);
 }
 
-void ConversationManager::loadApiSettings(std::string &apiKey, std::string &baseUrl,
+void ConversationManager::loadApiSettings(const std::string &profile, bool &keyUnavailable, std::string &apiKey, std::string &baseUrl,
                                           std::string &model, int &maxTokens,
                                           double &temperature, double &topP, std::string &systemPrompt)
 {
     std::lock_guard<std::mutex> lock(dbMutex);
     auto results = database.select("api_settings")
-                       .where("id", "default")
+                       .where("id", profile)
                        .execute();
 
     if (!results.empty())
     {
         const auto &row = results[0];
-        apiKey = row.at("api_key");
+        const auto &stored = row.at("api_key");
         baseUrl = row.at("base_url");
         model = row.at("model");
         maxTokens = std::stoi(row.at("max_tokens"));
         temperature = std::stod(row.at("temperature"));
         topP = std::stod(row.at("top_p"));
         systemPrompt = row.at("system_prompt");
+        if (profile == "default" && !stored.empty() && !KeyStore::encrypted(stored)) {
+            // Migrate the legacy row without deleting the settings first.
+            const auto encrypted = KeyStore::seal(stored, baseUrl);
+            database.update("api_settings").set("api_key", encrypted).where("id", profile).execute();
+            apiKey = stored;
+        } else {
+            try { apiKey = KeyStore::openKey(stored, profile == "default" ? baseUrl : profile + "|" + baseUrl); }
+            catch (const std::runtime_error &) {
+                // Never treat a damaged ciphertext as a bearer token. Allow a fresh import.
+                apiKey.clear();
+                keyUnavailable = true;
+            }
+        }
     }
 }

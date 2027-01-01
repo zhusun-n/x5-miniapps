@@ -3,7 +3,10 @@
 <scroller class="container" scroll-direction="vertical" :show-scrollbar="true">
 <!-- 更新状态 -->
 <div class="section">
-<text class="section-title">更新状态</text>
+<div class="page-heading">
+    <text class="section-title">更新状态</text>
+    <text class="page-action" @click="$page.finish()">返回</text>
+</div>
 <div class="info-card">
 <div class="status-line">
 <text class="status-label">状态:</text>

@@ -11,6 +11,7 @@
         <div class="header-section">
           <div class="title-row">
             <text class="title">设备信息</text>
+            <text class="title" @click="handleBackPress">返回</text>
             <div 
               class="refresh-btn" 
               @click="refreshInfo"

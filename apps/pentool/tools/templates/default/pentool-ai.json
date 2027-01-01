@@ -1,0 +1,5 @@
+{
+  "profile": "default",
+  "baseUrl": "https://example.invalid/v1/",
+  "modelName": "your-model-id"
+}

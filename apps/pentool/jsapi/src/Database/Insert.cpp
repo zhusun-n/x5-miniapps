@@ -29,9 +29,10 @@ INSERT &INSERT::value(std::string column, std::string data)
     this->values.push_back(data);
     return *this;
 }
-int64_t INSERT::execute() const
+int64_t INSERT::execute(bool replace) const
 {
-    std::string query = "INSERT INTO \"" + tableName + "\" (";
+    std::string query = replace ? "INSERT OR REPLACE" : "INSERT";
+    query += " INTO \"" + tableName + "\" (";
     for (auto &column : columns)
         query += "\"" + column + "\", ";
     query.erase(query.end() - 2, query.end());

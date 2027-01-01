@@ -47,6 +47,7 @@
       </div>
      <div class="action-buttons"><text class="btn btn-execute" @click="executeCommand">发送</text></div>
      <div class="action-buttons"><text class="btn btn-clear" @click="clearTerminal">清空</text></div>
+     <div class="action-buttons"><text class="btn btn-clear" @click="$page.finish()">返回</text></div>
     </div>
   </div>
 </template>

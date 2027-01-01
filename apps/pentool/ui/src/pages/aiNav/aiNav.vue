@@ -21,7 +21,10 @@
     <div>
         <scroller class="container" scroll-direction="vertical" :show-scrollbar="true">
             <div class="section">
-                <text class="section-title">消息导航</text>
+                <div class="page-heading">
+                    <text class="section-title">消息导航</text>
+                    <text class="page-action" @click="$page.finish()">返回</text>
+                </div>
                 <div v-for="message in messages" :key="message.id" @click="jumpToMessage(message.id)"
                     class="message-card">
                     <text class="message-role">{{ ["用户", "助手", "系统"][message.role] }}</text>

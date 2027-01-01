@@ -1,0 +1,5 @@
+{
+  "profile": "gemini",
+  "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "modelName": "gemini-helium"
+}

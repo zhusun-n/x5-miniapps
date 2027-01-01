@@ -17,6 +17,11 @@
 
 import * as langningchen from './langningchen';
 
+export declare class Shell {
+    static initialize(): boolean;
+    static exec(command: string): Promise<string>;
+}
+
 export declare class AI {
     static initialize(): void;
     static getCurrentPath(): langningchen.ConversationNode[];
@@ -30,7 +35,7 @@ export declare class AI {
     static generateResponse(): Promise<string>;
     static stopGeneration(): void;
     static getModels(): Promise<string[]>;
-    static getUserBalance(): Promise<number>;
+    static getUserBalance(): Promise<string>;
 
     static getConversationList(): Promise<langningchen.ConversationNode[]>;
     static createConversation(title?: string): Promise<void>;
@@ -38,8 +43,10 @@ export declare class AI {
     static deleteConversation(conversationId: string): Promise<void>;
     static updateConversationTitle(conversationId: string, title: string): Promise<void>;
 
-    static setSettings(apiKey: string, baseUrl: string, modelName: string, maxTokens: number, temperature: number, topP: number, systemPrompt: string): void;
-    static getSettings(): langningchen.SettingsResponse;
+    static previewConfig(source: 'computer' | 'file' | 'cancel'): string;
+    static setSettings(apiKey: string, baseUrl: string, modelName: string, maxTokens: number, temperature: number, topP: number, systemPrompt: string, mode: 'keep' | 'clear' | 'import' | 'replace' | 'template', profile: string): boolean;
+    static sessionInfo(): string;
+    static getSettings(profile?: string): langningchen.SettingsResponse;
 
     static on(event: 'ai_stream', callback: (data: string) => void): void;
 }

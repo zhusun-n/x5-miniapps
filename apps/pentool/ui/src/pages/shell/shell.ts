@@ -24,7 +24,7 @@ import { showInfo } from '../../components/ToastMessage';
 
 // Shell API 类型定义
 interface ShellAPI {
-  initialize(): Promise<void>;
+  initialize(): boolean;
   exec(cmd: string): Promise<string>;
 }
 

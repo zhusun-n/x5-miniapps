@@ -18,6 +18,7 @@
 #pragma once
 
 #include "AI.hpp"
+#include "ConfigImport.hpp"
 #include <jqutil_v2/jqutil.h>
 #include <memory>
 #include <mutex>
@@ -27,13 +28,14 @@ using namespace JQUTIL_NS;
 class JSAI : public JQPublishObject
 {
 private:
-    std::unique_ptr<AI> AIObject;
+    ConfigImport pendingImport;
+    std::shared_ptr<AI> AIObject;
     mutable std::mutex aiObjectMutex;
 
-    AI *getAIObject() const
+    std::shared_ptr<AI> getAIObject() const
     {
         std::lock_guard<std::mutex> lock(aiObjectMutex);
-        return AIObject.get();
+        return AIObject;
     }
 
 public:
@@ -60,7 +62,9 @@ public:
     void deleteConversation(JQAsyncInfo &info);
     void updateConversationTitle(JQAsyncInfo &info);
 
+    void previewConfig(JQFunctionInfo &info);
     void setSettings(JQFunctionInfo &info);
+    void sessionInfo(JQFunctionInfo &info);
     void getSettings(JQFunctionInfo &info);
 };
 

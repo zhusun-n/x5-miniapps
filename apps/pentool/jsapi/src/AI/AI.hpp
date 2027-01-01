@@ -36,13 +36,17 @@ class AI
 {
 private:
     ConversationManager conversationManager;
-    std::string apiKey, baseUrl;
-    std::string model = "deepseek-chat";
+    std::string profile;
+    bool keyUnavailable = false;
+    SettingsResponse readProfile(const std::string &id, std::string &key);
+    std::string apiKey, baseUrl = "https://api.deepseek.com/";
+    std::string model = "deepseek-flash";
     int maxTokens = 1000;
     double temperature = 0.7;
     double topP = 1.0;
-    std::string systemPrompt = "你是一个有用的助手。请尽力回答问题。请不要使用任何 Markdown 语法或者表情符号等特殊字符来格式化回答。";
+    const std::string defaultPrompt = "你是词典笔上的学习助手。默认用简体中文，按用户要求切换语言。先给直接答案，再用短句解释关键依据。查词给出词性、常用释义和一条双语例句；翻译先给自然译文；解题说明关键步骤和易错点。遇到扫描错字或条件缺失，指出疑点并只追问必要信息。看不清或不确定时如实说明。适合横屏阅读，使用纯文本短段落，避免表格、Markdown 和表情。";
 
+    std::string systemPrompt;
     std::unordered_map<std::string, std::unique_ptr<ConversationNode>> nodeMap;
     std::string currentNodeId, rootNodeId;
     std::string conversationId;
@@ -80,11 +84,12 @@ public:
 
     void setSettings(const std::string &apiKey, const std::string &baseUrl,
                      const std::string &model, int maxTokens,
-                     double temperature, double topP, std::string systemPrompt);
-    SettingsResponse getSettings() const;
+                     double temperature, double topP, std::string systemPrompt, bool keepKey, const std::string &id);
+    SettingsResponse getSettings(const std::string &id = "");
+    std::string sessionInfo();
 
     std::string generateResponse(AIStreamCallback streamCallback);
     void stopGeneration();
     std::vector<std::string> getModels();
-    float getUserBalance();
+    std::string getUserBalance();
 };

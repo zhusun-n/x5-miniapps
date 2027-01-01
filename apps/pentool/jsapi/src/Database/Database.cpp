@@ -28,6 +28,17 @@ DATABASE::~DATABASE()
         sqlite3_close(conn);
 }
 
+void DATABASE::transaction(const std::function<void()> &action) {
+    ASSERT_DATABASE_OK(sqlite3_exec(conn, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr));
+    try {
+        action();
+        ASSERT_DATABASE_OK(sqlite3_exec(conn, "COMMIT", nullptr, nullptr, nullptr));
+    } catch (...) {
+        sqlite3_exec(conn, "ROLLBACK", nullptr, nullptr, nullptr);
+        throw;
+    }
+}
+
 TABLE DATABASE::table(const std::string &tableName) { return TABLE(conn, tableName); }
 SELECT DATABASE::select(const std::string &tableName) { return SELECT(conn, tableName); }
 INSERT DATABASE::insert(const std::string &tableName) { return INSERT(conn, tableName); }

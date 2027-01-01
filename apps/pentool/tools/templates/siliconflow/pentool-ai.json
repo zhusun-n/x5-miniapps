@@ -1,0 +1,5 @@
+{
+  "profile": "siliconflow",
+  "baseUrl": "https://api.siliconflow.cn/v1/",
+  "modelName": "deepseek-ai/DeepSeek-V3.2"
+}
