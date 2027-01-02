@@ -17,6 +17,10 @@
 
 import * as langningchen from './langningchen';
 
+export declare class EdgeChat {
+    static call(operation: string, args: string): Promise<string>;
+}
+
 export declare class Shell {
     static initialize(): boolean;
     static exec(command: string): Promise<string>;

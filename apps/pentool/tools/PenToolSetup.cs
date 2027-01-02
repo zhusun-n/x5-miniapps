@@ -59,28 +59,60 @@ internal sealed class PenToolSetup : Form {
         }
     }
 
-    internal static void Transfer(string exe, byte[] data) {
+    internal static void Transfer(string exe, byte[] data, bool chat = false) {
         string id = Guid.NewGuid().ToString("N");
         string local = Path.Combine(Path.GetTempPath(), "pentool-" + id + ".json");
-        const string dir = "/tmp/pentool-ai-upload";
-        string target = "/tmp/pentool-ai.json";
+        string prefix = chat ? "-d " : "";
+        string dir = chat ? "/tmp/pentool-edgechat-upload" : "/tmp/pentool-ai-upload";
+        string target = chat ? "/tmp/pentool-edgechat.json" : "/tmp/pentool-ai.json";
         const string err = "请只连接一支已授权的词典笔，并确认 ADB 已鉴权。";
-        if (Run(exe, "get-state").Trim() != "device" ||
-            !Run(exe, "shell id").Contains("uid=0")) throw new Exception(err);
-        if (!Run(exe, "shell \"test ! -e /tmp/pentool-ai.json && mkdir -m 700 /tmp/pentool-ai-upload && echo OK\"").Contains("OK")) throw new Exception("请先在笔上导入待处理的配置，或重启词典笔后重试。");
+        if (Run(exe, prefix + "get-state").Trim() != "device" ||
+            !Run(exe, prefix + "shell id").Contains("uid=0")) throw new Exception(err);
+        if (!Run(exe, prefix + "shell \"test ! -e " + target + " && mkdir -m 700 " + dir + " && echo OK\"").Contains("OK")) throw new Exception("请先在笔上导入待处理的配置，或重启词典笔后重试。");
         try {
             using (var f = new FileStream(local, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
                 f.Write(data, 0, data.Length);
             }
-            Run(exe, "push \"" + local + "\" " + dir + "/config");
+            Run(exe, prefix + "push \"" + local + "\" " + dir + "/config");
             string cmd = "cd " + dir + " && chmod 600 config && test ! -e " + target +
                 " && mv -n config " + target + " && test ! -e config && echo SENT";
-            if (!Run(exe, "shell \"" + cmd + "\"").Contains("SENT"))
+            if (!Run(exe, prefix + "shell \"" + cmd + "\"").Contains("SENT"))
                 throw new Exception("发送未完成。如果笔上已有待导入配置，请先导入或重启词典笔。");
         } finally {
             try { File.Delete(local); }
-            finally { Run(exe, "shell rmdir /tmp/pentool-ai-upload"); }
+            finally { Run(exe, prefix + "shell rm -f " + dir + "/config"); Run(exe, prefix + "shell rmdir " + dir); }
         }
+    }
+
+    internal static byte[] ChatConfig(string file) {
+        if (new FileInfo(file).Length > 4096) throw new Exception("文件过大，请选择网页导出的聊天配置。");
+        var json = new JavaScriptSerializer();
+        Dictionary<string, string> config;
+        try { config = json.Deserialize<Dictionary<string,string>>(File.ReadAllText(file, Encoding.UTF8)); }
+        catch { throw new Exception("配置格式错误，请选择网页导出的 JSON 文件。"); }
+        const string origin = "https://chat.10171017.xyz";
+        string host, key;
+        if (config == null || !config.TryGetValue("baseUrl",out host) || host != origin ||
+            !config.TryGetValue("apiKey",out key) || key == null || !System.Text.RegularExpressions.Regex.IsMatch(key, @"\Aec_[0-9a-f]{64}\z"))
+            throw new Exception("请选择 chat.10171017.xyz 导出的设备密钥配置。");
+        return Encoding.UTF8.GetBytes(json.Serialize(new { baseUrl = host, apiKey = key }));
+    }
+    void SendChat() {
+        try {
+            using (var d = new OpenFileDialog {Title="选择 EdgeChat 下载的配置文件",Filter="EdgeChat 配置|*.json"}) {
+                if (d.ShowDialog() != DialogResult.OK) return;
+                byte[] config = ChatConfig(d.FileName);
+                if (adb == null) adb = FindAdb();
+                if (adb == null) {
+                    using (var a = new OpenFileDialog {Title="选择 adb.exe",Filter="ADB|adb.exe"}) {
+                        if (a.ShowDialog() != DialogResult.OK) return;
+                        adb = a.FileName;
+                    }
+                }
+                Transfer(adb, config, true);
+                status.Text = "配置已通过 USB 传输，请在词典笔「聊天 → 配置」点「电脑导入」。";
+            }
+        } catch(Exception e) { status.Text = e.Message; }
     }
 
     void Caption(string title, int x, int y, int width) {
@@ -97,7 +129,7 @@ internal sealed class PenToolSetup : Form {
         Text = "PenTool 配置助手";
         Font = new Font("Microsoft YaHei UI",10F);
         BackColor = Color.White;
-        ClientSize = new Size(650,475);
+        ClientSize = new Size(650,538);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -153,7 +185,10 @@ internal sealed class PenToolSetup : Form {
         status.SetBounds(24,402,605,70);
         status.ForeColor = Color.FromArgb(21,96,115);
         status.Text = "发送后，在词典笔的 AI 助手中点「设」→「从电脑导入」→「确认导入」。";
-        Controls.AddRange(new Control[]{send,export,status});
+        var chat = new Button { Text = "选择 EdgeChat 配置文件并通过 USB 发送（独立于 AI 设置）" };
+        chat.SetBounds(24,472,602,44);
+        chat.Click += (o,e) => SendChat();
+        Controls.AddRange(new Control[]{send,export,status,chat});
     }
 
     void Submit(bool usb) {

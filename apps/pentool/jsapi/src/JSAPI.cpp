@@ -1,6 +1,7 @@
 #include <jsmodules/JSCModuleExtension.h>
 #include <jquick_config.h>
 #include "AI/JSAI.hpp"
+#include "EdgeChat/EdgeChat.hpp"
 #include "IME/JSIME.hpp"
 #include "ScanInput/JSScanInput.hpp"
 #include "Shell/JSShell.hpp"
@@ -10,6 +11,7 @@ using namespace JQUTIL_NS;
 
 static std::vector<std::string> exportList = {
     "AI",
+    "EdgeChat",
     "IME",
     "ScanInput",
     "Shell",
@@ -20,6 +22,7 @@ static int module_init(JSContext *ctx, JSModuleDef *m)
 {
     auto env = JQModuleEnv::CreateModule(ctx, m, "langningchen");
 
+    env->setModuleExport("EdgeChat", createEdgeChat(env.get()));
     env->setModuleExport("AI", createAI(env.get()));
     env->setModuleExport("IME", createIME(env.get()));
     env->setModuleExport("ScanInput", createScanInput(env.get()));

@@ -16,7 +16,7 @@ X5 适配与维护由 [@zhusun_n](https://github.com/zhusun-n) 负责。
 | x5阅读 | 1.1.6 | 8001145141919811 | 本地 TXT 阅读和阅读记录 |
 | x5漫画 | 1.3.5 | 8001145141919812 | 本地图像、漫画阅读 |
 | x5视频 | 1.0.6 | 8001145141919820 | 本地 MP4 解码、播放、暂停、快进及后退 |
-| PenTool | 1.2.27 | 8001749644971193 | 文件管理、终端、设备信息和工具箱 |
+| PenTool | 1.2.28 | 8001749644971193 | AI 助手、EdgeChat 私聊、文件管理、终端和设备信息 |
 
 名称采用 x5 前缀；沿用上游 AppID 和应用数据路径，方便覆盖安装。PenTool 保留原名称。
 
@@ -39,6 +39,10 @@ adb shell "miniapp_cli install /userdisk/Favorite/x5-reader-1.1.6.amr"
 ```
 
 其他包使用相同方法，替换文件名即可。安装后在词典笔桌面打开应用，无需刷机。
+
+## EdgeChat 私聊
+
+PenTool 1.2.28 在 AI 助手右侧新增「聊天」。在 [EdgeChat 设置](https://chat.10171017.xyz/settings) 创建设备 API Key，下载配置后通过电脑或文件导入。[详细步骤与解绑说明](apps/pentool/tools/EdgeChat.md)
 
 ## PenTool 在线更新
 
@@ -91,7 +95,7 @@ pwsh -File tools/pack-amr.ps1 -Original 8001145141919820.1_0_6.amr -Output x5-vi
 ```powershell
 cd apps/pentool/jsapi
 $files = Get-ChildItem src,iot-miniapp-sdk/src -Recurse -Filter '*.cpp' | ForEach-Object FullName
-zig c++ -target arm-linux-gnueabihf.2.23 -mcpu=cortex_a7 -std=c++17 -O1 -shared -fPIC -fvisibility=hidden -Wno-psabi -I iot-miniapp-sdk/include -I src -I include @files lib/libcurl.so lib/libsqlite3.so '-Wl,--allow-shlib-undefined' '-Wl,-Bsymbolic' -o libjsapi_langningchen.so
+zig c++ -target arm-linux-gnueabihf.2.23 -mcpu=cortex_a7 -std=c++17 -O1 -shared -fPIC -fvisibility=hidden -Wno-psabi -I iot-miniapp-sdk/include -I src -I include @files lib/libcurl.so lib/libsqlite3.so lib/libcrypto.so '-Wl,--allow-shlib-undefined' '-Wl,-Bsymbolic' -o libjsapi_langningchen.so
 ```
 
 使用 tools/pack-amr.ps1 将原始 PenTool AMR 内的 libs/libjsapi_langningchen.so 替换为新库，保留原 AppID。PenTool 的设备信息、文件管理、终端、软键盘和 AI 界面已实机打开；AI 联网请求及输入法联动尚未完整验证。

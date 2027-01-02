@@ -30,6 +30,7 @@ const index = defineComponent({
         openAi() {
             $falcon.navTo("ai", {});
         },
+        openChat() { $falcon.navTo("edgeChat", {}); },
         PenTerm() {
             $falcon.navTo("shell", {});
         },

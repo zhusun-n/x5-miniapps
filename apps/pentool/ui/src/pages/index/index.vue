@@ -25,17 +25,18 @@
         </div>
         <div class="menu-row">
             <text class="menu-item" @click="openAi">AI 助手</text>
-            <text class="menu-item" @click="FileEditor">文本编辑器</text>
+            <text class="menu-item" @click="openChat">聊天</text>
         </div>
         <div class="menu-row">
             <text class="menu-item" @click="FileManager">文件管理器</text>
-            <text class="menu-item" @click="PenTerm">PenTerm</text>
+            <text class="menu-item" @click="FileEditor">文本编辑器</text>
         </div>
         <div class="menu-row">
             <text class="menu-item" @click="Deviceinfo">设备信息</text>
             <text class="menu-item" @click="Misc">屏幕设置</text>
         </div>
         <div class="menu-row">
+            <text class="menu-item" @click="PenTerm">PenTerm</text>
             <text class="menu-item" @click="About">关于我们</text>
         </div>
     </div>

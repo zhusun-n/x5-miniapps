@@ -1,6 +1,7 @@
 {
   "pages": {
     "index": "pages/index/index.vue",
+    "edgeChat": "pages/edgeChat/edgeChat.vue",
     "ai": "pages/ai/ai.vue",
     "update": "pages/update/update.vue",
     "about": "pages/about/about.vue",
